@@ -67,13 +67,17 @@ Either download the trained models, or train them yourself.
 
 **Download (no training needed).** The trained models are attached to the
 [`models-v2` release](https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/tag/models-v2) as
-[`models.zip`](https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/download/models-v2/models.zip)
-(about 280 MB). Unzip it at the repository root, which creates `models/`. With the
+two zips:
+[`classic_model.zip`](https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/download/models-v2/classic_model.zip)
+(about 45 MB) and
+[`bert_model.zip`](https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/download/models-v2/bert_model.zip)
+(about 250 MB). Unzip both at the repository root, which creates `models/`. With the
 [GitHub CLI](https://cli.github.com/):
 
 ```sh
-gh release download models-v2 --pattern models.zip
-tar -xf models.zip    # Windows 10+ and macOS; on Linux: unzip models.zip
+gh release download models-v2 --pattern "*.zip"
+tar -xf classic_model.zip    # Windows 10+ and macOS; on Linux: unzip classic_model.zip
+tar -xf bert_model.zip       # Windows 10+ and macOS; on Linux: unzip bert_model.zip
 ```
 
 **Train.** First the Classic Model — fits on the train split, tunes the Confidence Threshold on the
@@ -127,7 +131,7 @@ uv run predict.py "How do I parse JSON in C#?" --model bert
 ## Results
 
 Each model is measured at its own Confidence Threshold, tuned on the validation split: raw scores
-are never compared directly, only Coverage at equal precision. The models in `models.zip` were
+are never compared directly, only Coverage at equal precision. The models in the `models-v2` release were
 trained on CPU (Intel i5-1235U, so the BERT Model is `distilbert-base-uncased`; its best epoch was
 the 4th).
 
