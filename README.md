@@ -60,6 +60,18 @@ otherwise), the batch size (from GPU memory or RAM), the CPU thread count and mi
 uv run hardware_scan.py
 ```
 
+Train the BERT Model — prints the hardware scan's choices, fine-tunes the chosen variant as a
+multi-label classifier on Titles truncated to 32 tokens for 4 epochs, keeps the epoch with the
+highest validation Coverage at the Precision Target, and saves it with its Confidence Threshold and
+Tag Vocabulary to `models/bert_model/` (the first run downloads the pretrained weights from Hugging
+Face). Then evaluate it and ask it for Tag Suggestions like the Classic Model:
+
+```sh
+uv run train_bert.py
+uv run evaluate.py --model bert
+uv run predict.py "How do I parse JSON in C#?" --model bert
+```
+
 `data/`, `models/` and `.venv/` are git-ignored; they are recreated by the steps above.
 
 ## Code map
@@ -71,5 +83,6 @@ uv run hardware_scan.py
 | `evaluation.py` | Confidence Threshold tuning, precision, Coverage and recall |
 | `train_classic.py` | Classic Model: TF-IDF word 1–2-grams + char 3–5-grams, one-vs-rest logistic regression |
 | `hardware_scan.py` | Device, BERT variant, batch size, threads and mixed precision for BERT Model training |
+| `train_bert.py` | BERT Model: fine-tuned BERT-family encoder with one sigmoid output per Tag |
 | `evaluate.py` | Test-split report for a trained model |
 | `predict.py` | Command-line Tag Suggestion |

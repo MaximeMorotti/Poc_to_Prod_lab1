@@ -3,7 +3,7 @@
 Reports the model's Confidence Threshold (tuned on validation at training time),
 then precision, Coverage and recall on test, and a few example Tag Suggestions.
 
-Usage: uv run evaluate.py [--model classic]
+Usage: uv run evaluate.py [--model classic|bert]
 """
 
 import argparse
