@@ -52,6 +52,14 @@ are correct (the **Precision Target**). Terms are defined in [CONTEXT.md](CONTEX
    uv run predict.py "How do I parse JSON in C#?" --model classic
    ```
 
+Check which hardware the BERT Model will train on — prints the device (CUDA → Intel XPU →
+Apple MPS → CPU), the BERT variant (`bert-base-uncased` on CUDA, `distilbert-base-uncased`
+otherwise), the batch size (from GPU memory or RAM), the CPU thread count and mixed precision:
+
+```sh
+uv run hardware_scan.py
+```
+
 `data/`, `models/` and `.venv/` are git-ignored; they are recreated by the steps above.
 
 ## Code map
@@ -62,5 +70,6 @@ are correct (the **Precision Target**). Terms are defined in [CONTEXT.md](CONTEX
 | `suggestion.py` | The Tag Suggestion contract shared by every model |
 | `evaluation.py` | Confidence Threshold tuning, precision, Coverage and recall |
 | `train_classic.py` | Classic Model: TF-IDF word 1–2-grams + char 3–5-grams, one-vs-rest logistic regression |
+| `hardware_scan.py` | Device, BERT variant, batch size, threads and mixed precision for BERT Model training |
 | `evaluate.py` | Test-split report for a trained model |
 | `predict.py` | Command-line Tag Suggestion |
