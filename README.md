@@ -3,76 +3,165 @@
 Reads the Title of a Stack Overflow Post and returns a **Tag Suggestion**: at most 5 Tags from the
 **Tag Vocabulary**, each with a confidence score, sorted by descending score. The list is empty when
 no Tag reaches the model's **Confidence Threshold**, which is tuned so that 85% of suggested Tags
-are correct (the **Precision Target**). Terms are defined in [CONTEXT.md](CONTEXT.md).
+are correct (the **Precision Target**). Two models are compared: a **Classic Model** (TF-IDF +
+logistic regression) and a **BERT Model** (a fine-tuned pretrained BERT-family encoder). Terms are defined
+in [CONTEXT.md](CONTEXT.md).
 
-## Quickstart
+The POC succeeds if at least one model reaches, on the test split, precision ≥ 85% and
+**Coverage** ≥ 50% (the **Coverage Target**). See the [results](#results).
 
-1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/):
+## Step-by-step guide
 
-   ```powershell
-   # Windows
-   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-   ```
+Every command runs from the repository root.
 
-   ```sh
-   # macOS / Linux
-   curl -LsSf https://astral.sh/uv/install.sh | sh
-   ```
+### 1. Install uv
 
-2. Create the virtual environment (Python 3.13, pinned dependencies, CPU build of torch):
+[uv](https://docs.astral.sh/uv/getting-started/installation/) manages Python, the virtual
+environment and the dependencies.
 
-   ```sh
-   uv sync
-   ```
+```powershell
+# Windows
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
 
-3. Prepare the data — regroups the CSV into Posts, builds the Tag Vocabulary (Tags on at least
-   10 Posts), drops Posts left with no Tag, and saves a fixed 80/10/10 split by Post in `data/`:
+```sh
+# macOS / Linux
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
 
-   ```sh
-   uv run prepare_data.py
-   ```
+### 2. Create the virtual environment and install the dependencies
 
-4. Train the Classic Model — fits on the train split, tunes the Confidence Threshold on the
-   validation split, and saves the model to `models/classic_model.joblib`:
+```sh
+uv sync
+```
 
-   ```sh
-   uv run train_classic.py
-   ```
+This downloads Python 3.13 if needed, creates `.venv/` and installs the pinned dependencies from
+`uv.lock`, including the CPU build of torch.
 
-5. Evaluate on the test split — prints the Confidence Threshold, precision, Coverage, recall and
-   example Tag Suggestions:
+### 3. Optional: install the CUDA build of torch (NVIDIA GPU only)
 
-   ```sh
-   uv run evaluate.py --model classic
-   ```
+The CPU build of torch never uses an NVIDIA GPU. To train the BERT Model on one, replace it with the
+CUDA build (Windows and Linux):
 
-6. Ask for a Tag Suggestion:
+```sh
+uv pip install --reinstall torch==2.15.0 --index-url https://download.pytorch.org/whl/cu132
+```
 
-   ```sh
-   uv run predict.py "How do I parse JSON in C#?" --model classic
-   ```
+Then add `--no-sync` to every `uv run` below (for example `uv run --no-sync train_bert.py`):
+without it, `uv run` restores the CPU build pinned in `uv.lock`. Running `uv run --no-sync hardware_scan.py`
+should now report `cuda`.
 
-Check which hardware the BERT Model will train on — prints the device (CUDA → Intel XPU →
-Apple MPS → CPU), the BERT variant (`bert-base-uncased` on CUDA, `distilbert-base-uncased`
-otherwise), the batch size (from GPU memory or RAM), the CPU thread count and mixed precision:
+### 4. Prepare the data
+
+```sh
+uv run prepare_data.py
+```
+
+Regroups `stackoverflow_posts.csv` into Posts, builds the Tag Vocabulary (Tags on at least 10 Posts),
+drops Posts left with no Tag, and saves a fixed 80/10/10 split by Post in `data/`. Both models use
+this same split.
+
+### 5. Get the trained models
+
+Either download the trained models, or train them yourself.
+
+**Download (no training needed).** The trained models are attached to the
+[`models-v1` release](https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/tag/models-v1) as
+[`models.zip`](https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/download/models-v1/models.zip)
+(about 280 MB). Unzip it at the repository root, which creates `models/`. With the
+[GitHub CLI](https://cli.github.com/):
+
+```sh
+gh release download models-v1 --pattern models.zip
+tar -xf models.zip    # Windows 10+ and macOS; on Linux: unzip models.zip
+```
+
+**Train.** First the Classic Model — fits on the train split, tunes the Confidence Threshold on the
+validation split, and saves the model to `models/classic_model.joblib` (about a minute):
+
+```sh
+uv run train_classic.py
+```
+
+Then the BERT Model. Check first which hardware it will train on — the scan prints the device
+(CUDA → Intel XPU → Apple MPS → CPU), the BERT variant (`bert-base-uncased` on CUDA,
+`distilbert-base-uncased` otherwise), the batch size (from GPU memory or RAM), the CPU thread count
+and mixed precision:
 
 ```sh
 uv run hardware_scan.py
+uv run train_bert.py
 ```
 
-Train the BERT Model — prints the hardware scan's choices, fine-tunes the chosen variant as a
-multi-label classifier on Titles truncated to 32 tokens for 4 epochs, keeps the epoch with the
-highest validation Coverage at the Precision Target, and saves it with its Confidence Threshold and
-Tag Vocabulary to `models/bert_model/` (the first run downloads the pretrained weights from Hugging
-Face). Then evaluate it and ask it for Tag Suggestions like the Classic Model:
+Training prints the scan's choices, fine-tunes the chosen variant as a multi-label classifier on
+Titles truncated to 32 tokens for 4 epochs, keeps the epoch with the highest validation Coverage at
+the Precision Target, and saves it with its Confidence Threshold and Tag Vocabulary to
+`models/bert_model/`. The first run downloads the pretrained weights from Hugging Face.
+
+### 6. Evaluate
+
+Evaluate one model on the test split — prints its Confidence Threshold, precision, Coverage, recall
+and example Tag Suggestions:
 
 ```sh
-uv run train_bert.py
+uv run evaluate.py --model classic
 uv run evaluate.py --model bert
+```
+
+Compare both models and print the verdict, as Markdown (the comparison, examples and first
+verdict paragraph in the [results](#results) below come from it):
+
+```sh
+uv run compare.py
+```
+
+### 7. Ask for a Tag Suggestion
+
+```sh
+uv run predict.py "How do I parse JSON in C#?" --model classic
 uv run predict.py "How do I parse JSON in C#?" --model bert
 ```
 
 `data/`, `models/` and `.venv/` are git-ignored; they are recreated by the steps above.
+
+## Results
+
+Each model is measured at its own Confidence Threshold, tuned on the validation split: raw scores
+are never compared directly, only Coverage at equal precision. The models in `models.zip` were
+trained on CPU (Intel i5-1235U, so the BERT Model is `distilbert-base-uncased`; its best epoch was
+the 4th).
+
+### Comparison on the test split (441 Posts)
+
+| Model | Confidence Threshold | Precision | Coverage | Recall | Suggested Tags |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Classic Model | 0.5728 | 86.9% | 39.5% | 21.4% | 199 |
+| BERT Model | 0.5629 | 83.3% | 31.1% | 14.2% | 138 |
+
+### Example Tag Suggestions
+
+| Title | True Tags | Classic Model | BERT Model |
+| --- | --- | --- | --- |
+| return all results from a mysql row seperated by commas matching a value | mysql, php | mysql (0.62) | mysql (0.67) |
+| Should I use a timestamp field in mysql for timezones or other? | mysql, php | mysql (0.96), php (0.65) | mysql (0.70) |
+| Error - Web Page Has Expired in PHP? | browser, php, post | php (0.98) | php (0.96) |
+| php file upload capitalized filename issue | file, php | php (0.98) | php (0.96) |
+| Full stack framework for Java | entity-framework, java | java (0.96) | java (0.92) |
+| How to synchronize column widths between two nested datagrids? | wpf | (no Tag above the Confidence Threshold) | (no Tag above the Confidence Threshold) |
+| C++ #define in PHP | php | php (0.99), c++ (0.95) | (no Tag above the Confidence Threshold) |
+| What happens if your asp.net app is using too much memory? | asp.net, memory | (no Tag above the Confidence Threshold) | asp.net (0.67) |
+
+### Verdict
+
+**The POC fails**: no model reaches precision ≥ 85% and Coverage ≥ 50% on test. In detail, the
+Classic Model reaches the Precision Target (86.9%) but misses the Coverage Target (39.5%); the BERT
+Model misses the Precision Target (83.3%) and misses the Coverage Target (31.1%).
+
+The Classic Model is the better of the two: it keeps the promise made to the Author (86.9% of its
+suggested Tags are correct) and gives a non-empty Tag Suggestion for 39.5% of Posts, against 31.1%
+for the BERT Model. The BERT Model's Confidence Threshold, tuned on validation, does not quite hold
+its precision on test. Both measures come from 441 test Posts, so a few points of difference lie
+within sampling noise.
 
 ## Code map
 
@@ -84,5 +173,6 @@ uv run predict.py "How do I parse JSON in C#?" --model bert
 | `train_classic.py` | Classic Model: TF-IDF word 1–2-grams + char 3–5-grams, one-vs-rest logistic regression |
 | `hardware_scan.py` | Device, BERT variant, batch size, threads and mixed precision for BERT Model training |
 | `train_bert.py` | BERT Model: fine-tuned BERT-family encoder with one sigmoid output per Tag |
-| `evaluate.py` | Test-split report for a trained model |
+| `evaluate.py` | Test-split report for one trained model |
+| `compare.py` | Side-by-side comparison of every trained model and the POC verdict |
 | `predict.py` | Command-line Tag Suggestion |

@@ -44,6 +44,10 @@ _Avoid_: Cutoff, probability limit
 The share of Posts whose Tag Suggestion is not empty. Among models that meet the Precision Target, higher Coverage is better.
 _Avoid_: Recall, hit rate
 
+**Coverage Target**:
+The Coverage a model must reach on test, at the Precision Target, for the POC to succeed: 50%.
+_Avoid_: Minimum coverage, success rate
+
 ### Models
 
 **Classic Model**:

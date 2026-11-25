@@ -16,6 +16,7 @@ import numpy as np
 from suggestion import MAX_SUGGESTED_TAGS, tag_suggestion
 
 PRECISION_TARGET = 0.85
+COVERAGE_TARGET = 0.50  # the POC succeeds if a model reaches both targets on test
 
 
 @dataclass(frozen=True)
