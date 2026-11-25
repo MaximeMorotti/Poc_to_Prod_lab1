@@ -1,0 +1,23 @@
+[project]
+name = "tag-suggestion-poc"
+version = "0.1.0"
+description = "Stack Overflow Tag Suggestion POC: Classic Model vs BERT Model"
+requires-python = "==3.13.*"
+dependencies = [
+    "joblib==1.6.0",
+    "numpy==2.5.5",
+    "pandas==3.1.1",
+    "scikit-learn==1.9.1",
+    "torch==2.15.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
