@@ -32,7 +32,9 @@ def build_pipeline():
         TfidfVectorizer(analyzer="word", token_pattern=WORD_PATTERN, ngram_range=(1, 2), sublinear_tf=True),
         TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), sublinear_tf=True, min_df=2),
     )
-    classifier = OneVsRestClassifier(LogisticRegression(C=10, solver="liblinear"))
+    # Balanced class weights: rare Tags get confident scores more often (+6 points of validation
+    # Coverage at the Precision Target; C between 10 and 100 makes no real difference).
+    classifier = OneVsRestClassifier(LogisticRegression(C=10, solver="liblinear", class_weight="balanced"))
     return make_pipeline(features, classifier)
 
 

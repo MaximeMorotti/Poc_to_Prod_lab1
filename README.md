@@ -66,13 +66,13 @@ this same split.
 Either download the trained models, or train them yourself.
 
 **Download (no training needed).** The trained models are attached to the
-[`models-v1` release](https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/tag/models-v1) as
-[`models.zip`](https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/download/models-v1/models.zip)
+[`models-v2` release](https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/tag/models-v2) as
+[`models.zip`](https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/download/models-v2/models.zip)
 (about 280 MB). Unzip it at the repository root, which creates `models/`. With the
 [GitHub CLI](https://cli.github.com/):
 
 ```sh
-gh release download models-v1 --pattern models.zip
+gh release download models-v2 --pattern models.zip
 tar -xf models.zip    # Windows 10+ and macOS; on Linux: unzip models.zip
 ```
 
@@ -135,33 +135,41 @@ the 4th).
 
 | Model | Confidence Threshold | Precision | Coverage | Recall | Suggested Tags |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Classic Model | 0.5728 | 86.9% | 39.5% | 21.4% | 199 |
+| Classic Model | 0.9212 | 87.9% | 43.8% | 24.3% | 224 |
 | BERT Model | 0.5629 | 83.3% | 31.1% | 14.2% | 138 |
 
 ### Example Tag Suggestions
 
 | Title | True Tags | Classic Model | BERT Model |
 | --- | --- | --- | --- |
-| return all results from a mysql row seperated by commas matching a value | mysql, php | mysql (0.62) | mysql (0.67) |
-| Should I use a timestamp field in mysql for timezones or other? | mysql, php | mysql (0.96), php (0.65) | mysql (0.70) |
-| Error - Web Page Has Expired in PHP? | browser, php, post | php (0.98) | php (0.96) |
-| php file upload capitalized filename issue | file, php | php (0.98) | php (0.96) |
-| Full stack framework for Java | entity-framework, java | java (0.96) | java (0.92) |
+| return all results from a mysql row seperated by commas matching a value | mysql, php | mysql (0.93) | mysql (0.67) |
+| Should I use a timestamp field in mysql for timezones or other? | mysql, php | mysql (1.00) | mysql (0.70) |
+| Error - Web Page Has Expired in PHP? | browser, php, post | php (1.00) | php (0.96) |
+| php file upload capitalized filename issue | file, php | php (1.00) | php (0.96) |
+| Full stack framework for Java | entity-framework, java | java (0.99) | java (0.92) |
 | How to synchronize column widths between two nested datagrids? | wpf | (no Tag above the Confidence Threshold) | (no Tag above the Confidence Threshold) |
-| C++ #define in PHP | php | php (0.99), c++ (0.95) | (no Tag above the Confidence Threshold) |
+| C++ #define in PHP | php | php (1.00), c++ (1.00) | (no Tag above the Confidence Threshold) |
 | What happens if your asp.net app is using too much memory? | asp.net, memory | (no Tag above the Confidence Threshold) | asp.net (0.67) |
 
 ### Verdict
 
-**The POC fails**: no model reaches precision ≥ 85% and Coverage ≥ 50% on test. In detail, the
-Classic Model reaches the Precision Target (86.9%) but misses the Coverage Target (39.5%); the BERT
-Model misses the Precision Target (83.3%) and misses the Coverage Target (31.1%).
+**The POC fails**: no model reaches precision ≥ 85% and Coverage ≥ 50% on test. In detail, the Classic Model reaches the Precision Target (87.9%) but misses the Coverage Target (43.8%); the BERT Model misses the Precision Target (83.3%) and misses the Coverage Target (31.1%).
 
-The Classic Model is the better of the two: it keeps the promise made to the Author (86.9% of its
-suggested Tags are correct) and gives a non-empty Tag Suggestion for 39.5% of Posts, against 31.1%
+The Classic Model is the better of the two: it keeps the promise made to the Author (87.9% of its
+suggested Tags are correct) and gives a non-empty Tag Suggestion for 43.8% of Posts, against 31.1%
 for the BERT Model. The BERT Model's Confidence Threshold, tuned on validation, does not quite hold
 its precision on test. Both measures come from 441 test Posts, so a few points of difference lie
 within sampling noise.
+
+### What was tried, and next steps
+
+- **Classic Model tuning** (on validation only): the regularisation `C` (1 to 100) barely changes
+  Coverage at the Precision Target (35–36%), while balanced class weights raise it by about
+  6 points (42.4% on validation). The shipped Classic Model uses `C=10` with balanced class
+  weights; on test this took Coverage from 39.5% to 43.8%, still short of the Coverage Target.
+- **Next steps**, in order of expected gain: average the Classic Model's and the BERT Model's
+  scores and tune one Confidence Threshold on validation; train the larger `bert-base-uncased` on a
+  GPU for more epochs; tune one Confidence Threshold per Tag instead of a single one.
 
 ## Code map
 
