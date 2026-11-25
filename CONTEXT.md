@@ -1,0 +1,55 @@
+# Stack Overflow Tag Suggestion
+
+A proof of concept that reads the title of a Stack Overflow question and suggests the tags the author should attach to it.
+
+## Language
+
+### Data
+
+**Post**:
+One Stack Overflow question, identified by its post id. It carries one Title and 1 to 5 Tags.
+_Avoid_: Question (ambiguous with the user's query), row, sample
+
+**Title**:
+The one-line text of a Post. It is the only input the models see.
+_Avoid_: Question, text, body
+
+**Tag**:
+A topic label attached to a Post, such as `c#`, `jquery` or `maven`. A Post's Tags have no meaningful order.
+_Avoid_: Label, category, class
+
+**Tag Vocabulary**:
+The set of Tags the models may suggest: every Tag carried by at least 10 Posts. Rarer Tags can never be suggested.
+_Avoid_: Label set, classes, tag list
+
+### Suggesting
+
+**Author**:
+The person writing a new Post who receives Tag Suggestions and chooses which ones to keep.
+_Avoid_: User, client
+
+**Tag Suggestion**:
+The ranked list of at most 5 Tags, each with a confidence score, offered to the Author for one Title. It may be empty.
+_Avoid_: Prediction, recommendation, output
+
+**Precision Target**:
+The required share of suggested Tags that are correct: 85%. It is the promise made to the Author.
+_Avoid_: 85% probability, accuracy
+
+**Confidence Threshold**:
+The minimum score a Tag needs to appear in a Tag Suggestion. Each model has its own, chosen so that it meets the Precision Target.
+_Avoid_: Cutoff, probability limit
+
+**Coverage**:
+The share of Posts whose Tag Suggestion is not empty. Among models that meet the Precision Target, higher Coverage is better.
+_Avoid_: Recall, hit rate
+
+### Models
+
+**Classic Model**:
+The tag suggester built with traditional machine learning on word features, without pretrained language models.
+_Avoid_: Baseline, old-school model, ML model
+
+**BERT Model**:
+The tag suggester built by fine-tuning a pretrained BERT-family transformer on Titles.
+_Avoid_: Deep model, DL model, transformer
