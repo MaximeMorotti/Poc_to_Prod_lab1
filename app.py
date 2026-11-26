@@ -1,0 +1,323 @@
+"""Web app: train both models with live progress, then compare their Tag Suggestions.
+
+Usage: uv run app.py   then open http://127.0.0.1:8000
+  /      training page: hardware scan (GPU or CPU), one button per model, live progress
+  /test  test page: type a Title, see the Tag Suggestions of both models side by side
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import numpy as np
+
+from predict import MODELS
+from suggestion import MAX_SUGGESTED_TAGS
+
+ROOT = Path(__file__).parent
+DATA_DIR = ROOT / "data"
+# File whose modification time changes each time a model is saved: used to reload it after training.
+MODEL_FILES = {
+    "classic": ROOT / "models" / "classic_model.joblib",
+    "bert": ROOT / "models" / "bert_model" / "tag_suggestion.json",
+}
+TRAIN_SCRIPTS = {"classic": "train_classic.py", "bert": "train_bert.py"}
+
+# ---------------------------------------------------------------- training jobs
+
+BERT_PROGRESS = re.compile(r"Progress: epoch (\d+)/(\d+), batch (\d+)/(\d+)")
+# The Classic Model prints no per-batch progress: milestones of its output instead.
+CLASSIC_MILESTONES = [("Training the Classic Model", 0.10), ("Confidence Threshold", 0.90), ("Saved", 1.0)]
+
+jobs: dict[str, dict] = {
+    key: {"status": "idle", "progress": 0.0, "step": "", "log": []} for key in TRAIN_SCRIPTS
+}
+jobs_lock = threading.Lock()
+
+
+def progress_from_line(key: str, line: str) -> tuple[float, str] | None:
+    if key == "bert":
+        match = BERT_PROGRESS.search(line)
+        if match:
+            epoch, epochs, batch, batches = map(int, match.groups())
+            return ((epoch - 1) * batches + batch) / (epochs * batches), f"Epoch {epoch}/{epochs} - batch {batch}/{batches}"
+    else:
+        for marker, progress in CLASSIC_MILESTONES:
+            if line.startswith(marker):
+                return progress, line
+    return None
+
+
+def run_script(key: str, script: str) -> int:
+    env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
+    process = subprocess.Popen(
+        [sys.executable, script], cwd=ROOT, env=env, text=True, encoding="utf-8", errors="replace",
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    )
+    for raw in process.stdout:
+        for line in raw.replace("\r", "\n").splitlines():
+            line = line.rstrip()
+            if not line:
+                continue
+            with jobs_lock:
+                job = jobs[key]
+                found = progress_from_line(key, line)
+                if found:
+                    job["progress"], job["step"] = found
+                if not line.startswith("Progress:"):
+                    job["log"] = (job["log"] + [line])[-200:]
+    return process.wait()
+
+
+def train_job(key: str) -> None:
+    try:
+        if not (DATA_DIR / "posts.csv").exists() or not (DATA_DIR / "tag_vocabulary.json").exists():
+            with jobs_lock:
+                jobs[key]["step"] = "Preparing the data..."
+            if run_script(key, "prepare_data.py") != 0:
+                raise RuntimeError("prepare_data.py failed")
+        with jobs_lock:
+            jobs[key]["step"] = "Starting..."
+        code = run_script(key, TRAIN_SCRIPTS[key])
+        with jobs_lock:
+            jobs[key]["status"] = "done" if code == 0 else "error"
+            if code == 0:
+                jobs[key]["progress"], jobs[key]["step"] = 1.0, "Done"
+            else:
+                jobs[key]["step"] = f"Failed (exit code {code})"
+    except Exception as error:  # noqa: BLE001 - shown to the user
+        with jobs_lock:
+            jobs[key]["status"], jobs[key]["step"] = "error", str(error)
+
+
+def start_training(key: str) -> tuple[bool, str]:
+    with jobs_lock:
+        if any(job["status"] == "running" for job in jobs.values()):
+            return False, "A training is already running"
+        jobs[key] = {"status": "running", "progress": 0.0, "step": "Starting...", "log": []}
+    threading.Thread(target=train_job, args=(key,), daemon=True).start()
+    return True, "started"
+
+
+def status() -> dict:
+    with jobs_lock:
+        return {
+            key: {**job, "log": job["log"][-15:], "trained": MODEL_FILES[key].exists()}
+            for key, job in jobs.items()
+        }
+
+
+_scan_cache: dict | None = None
+
+
+def hardware() -> dict:
+    global _scan_cache
+    if _scan_cache is None:
+        from hardware_scan import DEDICATED_GPUS, scan_hardware
+
+        profile = scan_hardware()
+        _scan_cache = {
+            "device": profile.device,
+            "gpu": profile.device != "cpu",
+            "device_name": profile.device_name,
+            "memory": f"{profile.memory_gib:.1f} GiB {'GPU memory' if profile.device in DEDICATED_GPUS else 'RAM'}",
+            "bert_variant": profile.bert_variant,
+            "batch_size": profile.batch_size,
+            "cpu_threads": profile.cpu_threads,
+            "mixed_precision": profile.mixed_precision or "off",
+        }
+    return _scan_cache
+
+
+# ---------------------------------------------------------------- prediction
+
+_loaded: dict[str, tuple[float, object]] = {}  # key -> (model file mtime, TrainedModel)
+
+
+def loaded_model(key: str):
+    """The trained model, reloaded when its files changed (after a new training)."""
+    file = MODEL_FILES[key]
+    if not file.exists():
+        return None
+    mtime = file.stat().st_mtime
+    if key not in _loaded or _loaded[key][0] != mtime:
+        _loaded[key] = (mtime, MODELS[key]())
+    return _loaded[key][1]
+
+
+def compare(title: str) -> list[dict]:
+    results = []
+    for key in MODELS:
+        model = loaded_model(key)
+        if model is None:
+            results.append({"name": f"{key} model", "missing": True, "tags": []})
+            continue
+        scores = model.score([title])[0]
+        top = np.argsort(-scores, kind="stable")[:MAX_SUGGESTED_TAGS]
+        results.append({
+            "name": model.name,
+            "threshold": model.confidence_threshold,
+            "tags": [
+                {
+                    "tag": model.tag_vocabulary[i],
+                    "score": float(scores[i]),
+                    "suggested": bool(scores[i] >= model.confidence_threshold),
+                }
+                for i in top
+            ],
+        })
+    return results
+
+
+# ---------------------------------------------------------------- pages
+
+STYLE = """<style>
+ body{font-family:system-ui,sans-serif;max-width:960px;margin:32px auto;padding:0 16px;color:#222}
+ h1{font-size:1.4rem} h2{font-size:1.1rem;margin:0 0 8px}
+ nav a{margin-right:14px;color:#39739d;text-decoration:none;font-weight:600} nav a.on{color:#f48024}
+ input{width:100%;padding:10px;font-size:1rem;box-sizing:border-box}
+ button,.btn{display:inline-block;margin-top:8px;padding:8px 18px;font-size:1rem;cursor:pointer;background:#f48024;color:#fff;border:0;border-radius:4px;text-decoration:none}
+ button:disabled{background:#bbb;cursor:not-allowed} .btn.blue{background:#0a95ff}
+ table{width:100%;border-collapse:collapse;margin-top:20px} th,td{border:1px solid #ddd;padding:8px;vertical-align:top}
+ th{background:#f6f6f6;text-align:left} .tag{display:inline-block;padding:2px 8px;border-radius:4px;background:#e1ecf4;color:#39739d;margin:2px 0}
+ .off{opacity:.45} .bar{height:6px;background:#f48024;border-radius:3px} small{color:#777}
+ .card{border:1px solid #ddd;border-radius:8px;padding:16px;margin:16px 0}
+ .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px} .grid .card{margin:0}
+ .badge{display:inline-block;padding:4px 10px;border-radius:12px;font-weight:700;color:#fff}
+ .gpu{background:#2e7d32} .cpu{background:#9e6a00}
+ .track{height:14px;background:#eee;border-radius:7px;overflow:hidden;margin:10px 0 4px}
+ .fill{height:100%;background:#f48024;width:0;transition:width .4s}
+ .fill.indet{width:30%!important;animation:slide 1.2s infinite linear}
+ @keyframes slide{from{margin-left:-30%}to{margin-left:100%}}
+ pre{background:#1e1e1e;color:#ddd;padding:8px;border-radius:4px;font-size:.75rem;height:150px;overflow:auto;white-space:pre-wrap}
+ dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:12px 0 0} dt{color:#777}
+</style>"""
+
+
+def nav(active: str) -> str:
+    on = lambda name: ' class="on"' if name == active else ""  # noqa: E731
+    return f'<nav><a href="/"{on("train")}>1. Entraînement</a><a href="/test"{on("test")}>2. Test des modèles</a></nav>'
+
+
+TRAIN_PAGE = f"""<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Entraînement</title>{STYLE}</head><body>
+{nav("train")}
+<h1>Entraînement des modèles</h1>
+<div class="card"><h2>Scan matériel</h2><div id="scan">Scan en cours...</div></div>
+<div class="grid">
+ <div class="card" id="card-classic"><h2>Classic Model <small>TF-IDF + régression logistique</small></h2>
+  <button onclick="train('classic')">Lancer l'entraînement</button>
+  <div class="track"><div class="fill"></div></div><div class="step"><small>-</small></div><pre></pre>
+  <a class="btn blue test" href="/test" hidden>Tester les modèles &rarr;</a></div>
+ <div class="card" id="card-bert"><h2>BERT Model <small>encodeur fine-tuné</small></h2>
+  <button onclick="train('bert')">Lancer l'entraînement</button>
+  <div class="track"><div class="fill"></div></div><div class="step"><small>-</small></div><pre></pre>
+  <a class="btn blue test" href="/test" hidden>Tester les modèles &rarr;</a></div>
+</div>
+<script>
+const esc = s => String(s).replace(/[&<>"]/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}}[c]));
+fetch('/api/scan').then(r => r.json()).then(h => {{
+  const warn = h.gpu ? '' : '<p><small>Pas de GPU détecté : le BERT Model s\\'entraînera sur CPU (beaucoup plus long). Le Classic Model est rapide dans tous les cas.</small></p>';
+  document.getElementById('scan').innerHTML = `<span class="badge ${{h.gpu ? 'gpu' : 'cpu'}}">${{h.gpu ? 'GPU' : 'CPU'}} - ${{esc(h.device)}}</span>
+   <dl><dt>Appareil</dt><dd>${{esc(h.device_name)}}</dd><dt>Mémoire</dt><dd>${{esc(h.memory)}}</dd>
+   <dt>Variante BERT</dt><dd>${{esc(h.bert_variant)}}</dd><dt>Batch size</dt><dd>${{h.batch_size}}</dd>
+   <dt>Threads CPU</dt><dd>${{h.cpu_threads}}</dd><dt>Mixed precision</dt><dd>${{esc(h.mixed_precision)}}</dd></dl>${{warn}}`;
+}});
+async function train(key) {{
+  const r = await (await fetch('/api/train/' + key, {{method: 'POST'}})).json();
+  if (!r.ok) alert(r.message);
+  refresh();
+}}
+async function refresh() {{
+  const s = await (await fetch('/api/status')).json();
+  const running = Object.values(s).some(j => j.status === 'running');
+  for (const [key, j] of Object.entries(s)) {{
+    const card = document.getElementById('card-' + key);
+    const fill = card.querySelector('.fill');
+    fill.style.width = (j.progress * 100).toFixed(1) + '%';
+    fill.classList.toggle('indet', j.status === 'running' && key === 'classic' && j.progress < 0.9);
+    const pct = j.status === 'idle' ? '' : ` - ${{(j.progress * 100).toFixed(0)}}%`;
+    const label = {{idle: j.trained ? 'Modèle déjà entraîné' : 'Pas encore entraîné', running: 'En cours', done: 'Terminé', error: 'Erreur'}}[j.status];
+    card.querySelector('.step').innerHTML = `<small><b>${{label}}</b>${{pct}} ${{j.step ? '- ' + esc(j.step) : ''}}</small>`;
+    const pre = card.querySelector('pre'); pre.textContent = j.log.join('\\n'); pre.scrollTop = pre.scrollHeight;
+    card.querySelector('button').disabled = running;
+    card.querySelector('.test').hidden = !(j.trained && j.status !== 'running');
+  }}
+}}
+refresh(); setInterval(refresh, 1000);
+</script></body></html>"""
+
+TEST_PAGE = f"""<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Tag Suggestion</title>{STYLE}</head><body>
+{nav("test")}
+<h1>Stack Overflow Tag Suggestion &mdash; Classic vs BERT</h1>
+<form id="f"><input id="q" placeholder="Title de la question, ex : How do I parse JSON in C#?" autofocus>
+<button>Suggérer les tags</button></form>
+<div id="out"></div>
+<p><small>Les tags grisés sont dans le top 5 mais sous le Confidence Threshold du modèle (non suggérés).</small></p>
+<script>
+const esc = s => String(s).replace(/[&<>"]/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}}[c]));
+document.getElementById('f').onsubmit = async e => {{
+  e.preventDefault();
+  const title = document.getElementById('q').value.trim(); if (!title) return;
+  const out = document.getElementById('out'); out.textContent = 'Calcul...';
+  const res = await (await fetch('/predict', {{method:'POST', body: JSON.stringify({{title}})}})).json();
+  let html = '<table><tr>' + res.map(m => m.missing
+      ? `<th>${{esc(m.name)}}<br><small>pas encore entraîné - <a href="/">l'entraîner</a></small></th>`
+      : `<th>${{esc(m.name)}}<br><small>threshold ${{m.threshold.toFixed(3)}}</small></th>`).join('') + '</tr>';
+  for (let r = 0; r < 5; r++) {{
+    html += '<tr>' + res.map(m => {{ const t = m.tags[r]; if (!t) return '<td></td>';
+      return `<td class="${{t.suggested ? '' : 'off'}}"><span class="tag">${{esc(t.tag)}}</span> ${{(t.score*100).toFixed(1)}}%
+        <div class="bar" style="width:${{(t.score*100).toFixed(1)}}%"></div></td>`; }}).join('') + '</tr>';
+  }}
+  out.innerHTML = html + '</table>';
+}};
+</script></body></html>"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args) -> None:  # keep the console quiet (status is polled every second)
+        pass
+
+    def _send(self, body: bytes | str | dict | list, content_type: str = "application/json", code: int = 200) -> None:
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body)
+        if isinstance(body, str):
+            body = body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        if self.path == "/":
+            self._send(TRAIN_PAGE, "text/html; charset=utf-8")
+        elif self.path == "/test":
+            self._send(TEST_PAGE, "text/html; charset=utf-8")
+        elif self.path == "/api/scan":
+            self._send(hardware())
+        elif self.path == "/api/status":
+            self._send(status())
+        else:
+            self._send({"error": "not found"}, code=404)
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length", 0))
+        body = self.rfile.read(length)
+        if self.path == "/predict":
+            title = json.loads(body or b"{}").get("title", "")
+            self._send(compare(title))
+        elif self.path.startswith("/api/train/") and self.path.rsplit("/", 1)[1] in TRAIN_SCRIPTS:
+            ok, message = start_training(self.path.rsplit("/", 1)[1])
+            self._send({"ok": ok, "message": message})
+        else:
+            self._send({"error": "not found"}, code=404)
+
+
+if __name__ == "__main__":
+    print("Open http://127.0.0.1:8000")
+    ThreadingHTTPServer(("127.0.0.1", 8000), Handler).serve_forever()

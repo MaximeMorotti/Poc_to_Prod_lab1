@@ -133,7 +133,8 @@ def train() -> None:
         model.train()
         started, total_loss = time.perf_counter(), 0.0
         order = torch.randperm(len(train_titles), generator=generator)
-        for batch in order.split(profile.batch_size):
+        progress_every = max(1, batches_per_epoch // 50)
+        for step, batch in enumerate(order.split(profile.batch_size), 1):
             inputs = tokenize(tokenizer, [train_titles[i] for i in batch]).to(profile.device)
             with autocast(profile.device, profile.mixed_precision):
                 loss = model(**inputs, labels=tag_matrix[batch].to(profile.device)).loss
@@ -143,6 +144,9 @@ def train() -> None:
             scaler.update()
             scheduler.step()
             total_loss += loss.item()
+            if step % progress_every == 0 or step == batches_per_epoch:
+                # Read by the web app (app.py) to draw the progress bar.
+                print(f"Progress: epoch {epoch}/{EPOCHS}, batch {step}/{batches_per_epoch}", flush=True)
 
         scores = bert_scores(model, tokenizer, validation_titles, profile.device)
         report = f"Epoch {epoch}: train loss {total_loss / batches_per_epoch:.4f}"
