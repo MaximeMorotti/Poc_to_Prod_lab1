@@ -137,17 +137,31 @@ def hardware() -> dict:
 # ---------------------------------------------------------------- prediction
 
 _loaded: dict[str, tuple[float, object]] = {}  # key -> (model file mtime, TrainedModel)
+_load_lock = threading.Lock()
 
 
 def loaded_model(key: str):
-    """The trained model, reloaded when its files changed (after a new training)."""
-    file = MODEL_FILES[key]
-    if not file.exists():
-        return None
-    mtime = file.stat().st_mtime
-    if key not in _loaded or _loaded[key][0] != mtime:
-        _loaded[key] = (mtime, MODELS[key]())
-    return _loaded[key][1]
+    """The trained model, reloaded when its files changed (after a new training).
+
+    While a training is replacing the model files they can be briefly missing or incomplete: the
+    previously loaded model keeps answering until the new one loads.
+    """
+    with _load_lock:
+        previous = _loaded.get(key)
+        file = MODEL_FILES[key]
+        try:
+            mtime = file.stat().st_mtime
+        except FileNotFoundError:
+            return previous[1] if previous else None
+        if previous and previous[0] == mtime:
+            return previous[1]
+        try:
+            _loaded[key] = (mtime, MODELS[key]())
+        except Exception:
+            if previous:
+                return previous[1]
+            raise
+        return _loaded[key][1]
 
 
 def compare(title: str) -> list[dict]:
@@ -264,7 +278,15 @@ document.getElementById('f').onsubmit = async e => {{
   e.preventDefault();
   const title = document.getElementById('q').value.trim(); if (!title) return;
   const out = document.getElementById('out'); out.textContent = 'Calcul...';
-  const res = await (await fetch('/predict', {{method:'POST', body: JSON.stringify({{title}})}})).json();
+  let res;
+  try {{
+    const r = await fetch('/predict', {{method:'POST', body: JSON.stringify({{title}})}});
+    res = await r.json();
+    if (!r.ok) throw new Error(res.error || ('HTTP ' + r.status));
+  }} catch (err) {{
+    out.innerHTML = `<p style="color:#c62828"><b>Erreur :</b> ${{esc(err.message)}}</p>`;
+    return;
+  }}
   let html = '<table><tr>' + res.map(m => m.missing
       ? `<th>${{esc(m.name)}}<br><small>pas encore entraîné - <a href="/">l'entraîner</a></small></th>`
       : `<th>${{esc(m.name)}}<br><small>threshold ${{m.threshold.toFixed(3)}}</small></th>`).join('') + '</tr>';
@@ -309,8 +331,18 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", 0))
         body = self.rfile.read(length)
         if self.path == "/predict":
-            title = json.loads(body or b"{}").get("title", "")
-            self._send(compare(title))
+            try:
+                title = json.loads(body or b"{}").get("title", "")
+            except (ValueError, AttributeError):
+                self._send({"error": 'Le corps doit être du JSON : {"title": "..."}'}, code=400)
+                return
+            if not isinstance(title, str) or not title.strip():
+                self._send({"error": "Le Title est vide"}, code=400)
+                return
+            try:
+                self._send(compare(title.strip()))
+            except Exception as error:  # noqa: BLE001 - shown to the user
+                self._send({"error": f"Erreur pendant la prédiction : {error}"}, code=500)
         elif self.path.startswith("/api/train/") and self.path.rsplit("/", 1)[1] in TRAIN_SCRIPTS:
             ok, message = start_training(self.path.rsplit("/", 1)[1])
             self._send({"ok": ok, "message": message})

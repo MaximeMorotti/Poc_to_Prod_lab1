@@ -126,6 +126,30 @@ uv run predict.py "How do I parse JSON in C#?" --model classic
 uv run predict.py "How do I parse JSON in C#?" --model bert
 ```
 
+### 8. Run the web app
+
+```sh
+uv run app.py              # add --no-sync if you installed the CUDA build of torch (step 3)
+```
+
+Then open <http://127.0.0.1:8000>. It takes a few seconds to start; stop it with `Ctrl+C`. The
+server only listens on this machine (port 8000) and needs no extra dependency. If the virtual
+environment is already activated (`.venv\Scripts\Activate.ps1` on Windows,
+`source .venv/bin/activate` elsewhere), `python app.py` works too.
+
+The app has two pages:
+
+- **`/` - Training.** Shows the hardware scan (GPU or CPU, BERT variant, batch size...) and one
+  card per model with a *Lancer l'entraînement* button, a live progress bar and the last lines of
+  the training log. It runs `prepare_data.py` first if `data/` is missing, then `train_classic.py`
+  or `train_bert.py`. Only one training runs at a time. A new training overwrites the model in
+  `models/`. Steps 4 and 5 are not needed if you train from here.
+- **`/test` - Test.** Type a Title and get the 5 top-scored Tags of both models side by side, with
+  their scores. Greyed Tags are below that model's Confidence Threshold, so they are not part of
+  its Tag Suggestion. A model not trained yet shows a link to the training page. The first
+  request takes about 20 s because the BERT Model loads; the next ones take under 0.1 s. A model
+  retrained from the training page is reloaded automatically.
+
 `data/`, `models/` and `.venv/` are git-ignored; they are recreated by the steps above.
 
 ## Results
@@ -188,3 +212,4 @@ within sampling noise.
 | `evaluate.py` | Test-split report for one trained model |
 | `compare.py` | Side-by-side comparison of every trained model and the POC verdict |
 | `predict.py` | Command-line Tag Suggestion |
+| `app.py` | Web app: training with live progress, and side-by-side test of both models |
