@@ -133,7 +133,8 @@ uv run app.py              # add --no-sync if you installed the CUDA build of to
 ```
 
 Then open <http://127.0.0.1:8000>. It takes a few seconds to start; stop it with `Ctrl+C`. The
-server only listens on this machine (port 8000) and needs no extra dependency. If the virtual
+server is a [FastAPI](https://fastapi.tiangolo.com/) app run by uvicorn, and only listens on this
+machine (port 8000). If the virtual
 environment is already activated (`.venv\Scripts\Activate.ps1` on Windows,
 `source .venv/bin/activate` elsewhere), `python app.py` works too.
 
@@ -149,6 +150,23 @@ The app has two pages:
   its Tag Suggestion. A model not trained yet shows a link to the training page. The first
   request takes about 20 s because the BERT Model loads; the next ones take under 0.1 s. A model
   retrained from the training page is reloaded automatically.
+- **`/docs` - API.** Lists every endpoint with its request and response schemas, and lets you call
+  them from the browser (*Try it out*).
+
+The pages call a JSON API, which any client can also use while the app runs:
+
+| Method | Path | Does |
+|---|---|---|
+| `POST` | `/predict` | Body `{"title": "..."}`: the 5 top-scored Tags of each model, with their scores and whether they are suggested |
+| `POST` | `/api/train/{classic\|bert}` | Starts training a model in the background |
+| `GET` | `/api/status` | Progress and last log lines of each training |
+| `GET` | `/api/scan` | The hardware the BERT Model trains on, and the settings chosen for it |
+
+Errors return `{"error": "..."}` with status 400 (invalid request or empty Title) or 500. For example:
+
+```sh
+curl -X POST http://127.0.0.1:8000/predict -H "Content-Type: application/json" -d '{"title": "How do I parse JSON in C#?"}'
+```
 
 `data/`, `models/` and `.venv/` are git-ignored; they are recreated by the steps above.
 
@@ -212,4 +230,4 @@ within sampling noise.
 | `evaluate.py` | Test-split report for one trained model |
 | `compare.py` | Side-by-side comparison of every trained model and the POC verdict |
 | `predict.py` | Command-line Tag Suggestion |
-| `app.py` | Web app: training with live progress, and side-by-side test of both models |
+| `app.py` | Web app and FastAPI API: training with live progress, side-by-side test of both models, `/predict` |

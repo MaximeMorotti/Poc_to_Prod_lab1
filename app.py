@@ -3,18 +3,23 @@
 Usage: uv run app.py   then open http://127.0.0.1:8000
   /      training page: hardware scan (GPU or CPU), one button per model, live progress
   /test  test page: type a Title, see the Tag Suggestions of both models side by side
+  /docs  the API, documented and testable (FastAPI / OpenAPI)
 """
 
-import json
 import os
 import re
 import subprocess
 import sys
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse
+from pydantic import BaseModel
 
 from predict import MODELS
 from suggestion import MAX_SUGGESTED_TAGS
@@ -280,7 +285,7 @@ document.getElementById('f').onsubmit = async e => {{
   const out = document.getElementById('out'); out.textContent = 'Calcul...';
   let res;
   try {{
-    const r = await fetch('/predict', {{method:'POST', body: JSON.stringify({{title}})}});
+    const r = await fetch('/predict', {{method:'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify({{title}})}});
     res = await r.json();
     if (!r.ok) throw new Error(res.error || ('HTTP ' + r.status));
   }} catch (err) {{
@@ -300,56 +305,99 @@ document.getElementById('f').onsubmit = async e => {{
 </script></body></html>"""
 
 
-class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args) -> None:  # keep the console quiet (status is polled every second)
-        pass
+# ---------------------------------------------------------------- API
 
-    def _send(self, body: bytes | str | dict | list, content_type: str = "application/json", code: int = 200) -> None:
-        if isinstance(body, (dict, list)):
-            body = json.dumps(body)
-        if isinstance(body, str):
-            body = body.encode()
-        self.send_response(code)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
 
-    def do_GET(self) -> None:
-        if self.path == "/":
-            self._send(TRAIN_PAGE, "text/html; charset=utf-8")
-        elif self.path == "/test":
-            self._send(TEST_PAGE, "text/html; charset=utf-8")
-        elif self.path == "/api/scan":
-            self._send(hardware())
-        elif self.path == "/api/status":
-            self._send(status())
-        else:
-            self._send({"error": "not found"}, code=404)
+class PredictRequest(BaseModel):
+    title: str
 
-    def do_POST(self) -> None:
-        length = int(self.headers.get("Content-Length", 0))
-        body = self.rfile.read(length)
-        if self.path == "/predict":
-            try:
-                title = json.loads(body or b"{}").get("title", "")
-            except (ValueError, AttributeError):
-                self._send({"error": 'Le corps doit être du JSON : {"title": "..."}'}, code=400)
-                return
-            if not isinstance(title, str) or not title.strip():
-                self._send({"error": "Le Title est vide"}, code=400)
-                return
-            try:
-                self._send(compare(title.strip()))
-            except Exception as error:  # noqa: BLE001 - shown to the user
-                self._send({"error": f"Erreur pendant la prédiction : {error}"}, code=500)
-        elif self.path.startswith("/api/train/") and self.path.rsplit("/", 1)[1] in TRAIN_SCRIPTS:
-            ok, message = start_training(self.path.rsplit("/", 1)[1])
-            self._send({"ok": ok, "message": message})
-        else:
-            self._send({"error": "not found"}, code=404)
+    model_config = {"json_schema_extra": {"examples": [{"title": "How do I parse JSON in C#?"}]}}
+
+
+class TagScore(BaseModel):
+    tag: str
+    score: float
+    suggested: bool  # score >= the model's Confidence Threshold
+
+
+class ModelSuggestions(BaseModel):
+    name: str
+    missing: bool = False  # the model is not trained yet
+    threshold: float | None = None
+    tags: list[TagScore]  # top 5 by score
+
+
+class ApiError(BaseModel):
+    error: str
+
+
+class TrainResponse(BaseModel):
+    ok: bool
+    message: str
+
+
+app = FastAPI(
+    title="Stack Overflow Tag Suggestion",
+    description="Suggests Stack Overflow Tags for a question Title with two models (Classic and BERT), "
+    "and trains them.",
+)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:
+    details = "; ".join(f"{'.'.join(map(str, e['loc']))} : {e['msg']}" for e in error.errors())
+    return JSONResponse({"error": f"Requête invalide ({details})"}, status_code=400)
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def train_page() -> str:
+    return TRAIN_PAGE
+
+
+@app.get("/test", response_class=HTMLResponse, include_in_schema=False)
+def test_page() -> str:
+    return TEST_PAGE
+
+
+# Endpoints are plain `def`, not `async def`: FastAPI runs them in a thread pool, so a slow
+# prediction never blocks the progress polling.
+@app.post(
+    "/predict",
+    response_model=list[ModelSuggestions],
+    responses={400: {"model": ApiError}, 500: {"model": ApiError}},
+    tags=["prediction"],
+)
+def predict(request: PredictRequest):
+    """Top 5 Tags of each model for a question Title, with their scores."""
+    title = request.title.strip()
+    if not title:
+        return JSONResponse({"error": "Le Title est vide"}, status_code=400)
+    try:
+        return compare(title)
+    except Exception as error:  # noqa: BLE001 - shown to the user
+        return JSONResponse({"error": f"Erreur pendant la prédiction : {error}"}, status_code=500)
+
+
+@app.post("/api/train/{key}", response_model=TrainResponse, tags=["training"])
+def train(key: Literal["classic", "bert"]):
+    """Start training a model in the background; follow it with /api/status."""
+    ok, message = start_training(key)
+    return {"ok": ok, "message": message}
+
+
+@app.get("/api/status", tags=["training"])
+def training_status() -> dict:
+    """Status, progress and last log lines of each training."""
+    return status()
+
+
+@app.get("/api/scan", tags=["training"])
+def hardware_scan() -> dict:
+    """The hardware the BERT Model trains on (GPU or CPU) and the settings chosen for it."""
+    return hardware()
 
 
 if __name__ == "__main__":
-    print("Open http://127.0.0.1:8000")
-    ThreadingHTTPServer(("127.0.0.1", 8000), Handler).serve_forever()
+    print("Open http://127.0.0.1:8000  (API docs: http://127.0.0.1:8000/docs)")
+    # No access log: the training page polls /api/status every second.
+    uvicorn.run(app, host="127.0.0.1", port=8000, access_log=False)

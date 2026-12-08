@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Stack Overflow Tag Suggestion POC: Classic Model vs BERT Model"
 requires-python = "==3.13.*"
 dependencies = [
+    "fastapi==0.165.2",
     "joblib==1.6.0",
     "numpy==2.5.5",
     "pandas==3.1.1",
@@ -11,6 +12,7 @@ dependencies = [
     "scikit-learn==1.9.1",
     "torch==2.15.0",
     "transformers==5.24.1",
+    "uvicorn==0.56.0",
 ]
 
 [tool.uv]
