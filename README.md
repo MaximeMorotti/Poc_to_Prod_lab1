@@ -134,11 +134,10 @@ uv run app.py              # add --no-sync if you installed the CUDA build of to
 
 Then open <http://127.0.0.1:8000>. It takes a few seconds to start; stop it with `Ctrl+C`. The
 server is a [FastAPI](https://fastapi.tiangolo.com/) app run by uvicorn, and only listens on this
-machine (port 8000). If the virtual
-environment is already activated (`.venv\Scripts\Activate.ps1` on Windows,
-`source .venv/bin/activate` elsewhere), `python app.py` works too.
+machine (port 8000). If the virtual environment is already activated (`.venv\Scripts\Activate.ps1`
+on Windows, `source .venv/bin/activate` elsewhere), `python app.py` works too.
 
-The app has two pages:
+The app has three pages:
 
 - **`/` - Training.** Shows the hardware scan (GPU or CPU, BERT variant, batch size...) and one
   card per model with a *Lancer l'entraînement* button, a live progress bar and the last lines of
@@ -168,7 +167,9 @@ Errors return `{"error": "..."}` with status 400 (invalid request or empty Title
 curl -X POST http://127.0.0.1:8000/predict -H "Content-Type: application/json" -d '{"title": "How do I parse JSON in C#?"}'
 ```
 
-`data/`, `models/` and `.venv/` are git-ignored; they are recreated by the steps above.
+`data/`, `models/` and `.venv/` are git-ignored; they are recreated by the steps above. In
+particular, a model trained locally exists only on that machine: upload `models/` as a new release
+to share it.
 
 ## Results
 
@@ -216,6 +217,45 @@ within sampling noise.
 - **Next steps**, in order of expected gain: average the Classic Model's and the BERT Model's
   scores and tune one Confidence Threshold on validation; train the larger `bert-base-uncased` on a
   GPU for more epochs; tune one Confidence Threshold per Tag instead of a single one.
+
+## How it works
+
+### How the models are saved
+
+Each model is saved with what it needs to make a Tag Suggestion: its trained weights, the Tag
+Vocabulary (the Tags it scores, in order) and its Confidence Threshold.
+
+- **Classic Model: one file, `models/classic_model.joblib`.** `train_classic.py` saves a dict
+  `{"pipeline", "tag_vocabulary", "confidence_threshold"}` with `joblib.dump`; the pipeline holds the
+  fitted TF-IDF vocabularies and the logistic regression coefficients. `joblib.load` returns the same
+  dict, ready to predict. Like any pickle, it loads reliably only with the scikit-learn version
+  pinned in `uv.lock`.
+- **BERT Model: a Hugging Face folder, `models/bert_model/`.** `model.safetensors` holds the weights,
+  `config.json` the architecture, `tokenizer*.json` the tokenizer, and `tag_suggestion.json` the
+  Confidence Threshold, Tag Vocabulary and best epoch. It is loaded with `from_pretrained`.
+  `train_bert.py` saves each new best epoch to `models/bert_model.best/`, then replaces
+  `models/bert_model/` with it at the end: a failed training never leaves a half-written model.
+
+### How the web pages talk to the models
+
+```
+Browser                                     app.py (FastAPI + uvicorn, 127.0.0.1:8000)
+───────                                     ──────────────────────────────────────────
+GET /test                    ─────────────► HTML + JavaScript of the page
+fetch POST /predict {"title"} ────────────► predict(): Pydantic checks the body
+                                              └─ compare(): both models score the Title
+table of the top 5 Tags      ◄───────────── JSON: name, threshold, tags [{tag, score, suggested}]
+
+fetch POST /api/train/bert   ─────────────► runs train_bert.py in a background subprocess
+fetch GET /api/status (1/s)  ─────────────► progress parsed from the training's output
+```
+
+- The models are loaded on the first request and then kept in memory. Before each prediction, the
+  app compares the modification time of the saved model (`classic_model.joblib`,
+  `bert_model/tag_suggestion.json`) with the one it loaded, and reloads the model only if a training
+  saved a new one. During a training, the previous model keeps answering.
+- Endpoints are plain `def` functions: FastAPI runs them in a thread pool, so a slow prediction does
+  not block the progress polling of the training page.
 
 ## Code map
 
