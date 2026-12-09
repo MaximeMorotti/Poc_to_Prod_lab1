@@ -1,5 +1,8 @@
 """Background jobs of the web app: train a model, or download the trained one from the release.
 
+Usage: uv run scripts/jobs.py download classic bert   downloads the trained models now (the
+  Docker image does this at build time), without the web app.
+
 Each model has one job; only one job runs at a time, in a thread. A job records its status, its
 progress (0 to 1), its current step and its last log lines; the training page polls them.
 Both kinds of job replace the model in models/ only once the new one is complete.
@@ -205,3 +208,13 @@ def _remove(path: Path) -> None:
         shutil.rmtree(path)
     else:
         path.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Download the trained models from the release.")
+    parser.add_argument("action", choices=["download"])
+    parser.add_argument("models", nargs="+", choices=list(TRAIN_SCRIPTS))
+    for key in parser.parse_args().models:
+        print(f"{key}: {_download(key)}", flush=True)

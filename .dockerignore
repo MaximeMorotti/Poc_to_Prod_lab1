@@ -1,0 +1,10 @@
+# What the Docker build (launcher/Dockerfile, context = repository root) does not need.
+.git
+.venv
+models
+data/*
+!data/stackoverflow_posts.csv
+**/__pycache__
+*.zip
+launcher/*.bat
+launcher/*.sh

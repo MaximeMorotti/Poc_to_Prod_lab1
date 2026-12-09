@@ -1,8 +1,8 @@
 @echo off
 rem Starts the API (FastAPI) and the web app (Streamlit), and opens the web app in the default browser. Double-click this file.
-rem Extra arguments go to "uv run": launcher.bat --no-sync keeps a CUDA build of torch.
+rem Extra arguments go to "uv run": launcher\launcher.bat --no-sync keeps a CUDA build of torch.
 title Stack Overflow Tag Suggestion
-cd /d "%~dp0"
+cd /d "%~dp0.."
 
 where uv >nul 2>nul
 if errorlevel 1 (

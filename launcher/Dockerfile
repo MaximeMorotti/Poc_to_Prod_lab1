@@ -1,0 +1,47 @@
+# The whole app (FastAPI API + Streamlit web app) in one image, for Render or any Docker host.
+#
+# Build from the repository root (the build context must be the root, not launcher/):
+#   docker build -f launcher/Dockerfile -t tag-suggestion .
+#   docker run -p 8501:8501 tag-suggestion          then open http://127.0.0.1:8501
+#
+# The trained models are downloaded from the GitHub release at build time, so the app answers as
+# soon as it starts (Render's disk is wiped at every restart). MODELS picks which ones:
+#   docker build --build-arg MODELS=classic ...     the Classic Model only
+# RAM measured after a prediction: about 530 MB with both models (above the 512 MB of Render's
+# free plan: choose a 1 GB+ plan), about 275 MB with the Classic Model only (fits the free plan).
+#
+# Render: New > Web Service > this repository, Language "Docker", Dockerfile Path
+# "./launcher/Dockerfile", Docker Build Context Directory ".". Render sets PORT; the web app
+# listens on it. Only the web app is public: the API stays inside the container on 127.0.0.1:8000.
+
+FROM python:3.13-slim
+
+COPY --from=ghcr.io/astral-sh/uv:0.12.22 /uv /usr/local/bin/uv
+
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    PYTHONUNBUFFERED=1 \
+    HF_HUB_OFFLINE=1 \
+    PORT=8501
+
+WORKDIR /app
+
+# Dependencies first: this layer is rebuilt only when pyproject.toml or uv.lock change.
+COPY pyproject.toml uv.lock .python-version ./
+RUN uv sync --frozen --no-dev --no-cache
+
+COPY scripts/ scripts/
+COPY ui/ ui/
+COPY data/stackoverflow_posts.csv data/
+
+ARG MODELS="classic bert"
+RUN .venv/bin/python scripts/jobs.py download ${MODELS}
+
+ENV PATH="/app/.venv/bin:$PATH"
+EXPOSE 8501
+HEALTHCHECK --interval=30s --timeout=5s --start-period=120s \
+    CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ[\"PORT\"]}/_stcore/health', timeout=4)"
+
+# Through sh so that $PORT is expanded; exec so that the app receives Docker's stop signal.
+CMD ["sh", "-c", "exec python scripts/app.py --host 0.0.0.0 --port \"$PORT\""]

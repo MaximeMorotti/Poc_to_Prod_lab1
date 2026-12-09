@@ -8,8 +8,8 @@ BERT-family encoder). Terms are defined in [CONTEXT.md](CONTEXT.md).
 
 ## Start the app
 
-- **Windows:** double-click **`launcher.bat`**.
-- **macOS / Linux:** run `./launcher.sh` from a terminal.
+- **Windows:** double-click **`launcher/launcher.bat`**.
+- **macOS / Linux:** run `./launcher/launcher.sh` from a terminal.
 
 The launcher installs [uv](https://docs.astral.sh/uv/) if it is missing, installs Python and the
 dependencies on the first run (a few minutes), starts the app and opens
@@ -57,10 +57,37 @@ once, then start the launcher with `--no-sync` so it keeps that build:
 ```sh
 uv sync
 uv pip install --reinstall torch==2.15.0 --index-url https://download.pytorch.org/whl/cu132
-launcher.bat --no-sync        # or ./launcher.sh --no-sync
+launcher\launcher.bat --no-sync        # or ./launcher/launcher.sh --no-sync
 ```
 
 The training page then shows `cuda` in its hardware scan.
+
+## Deploy with Docker (Render)
+
+`launcher/Dockerfile` builds the whole app into one image. The trained models are downloaded from
+the release at build time, so the app answers as soon as it starts. Build from the repository root:
+
+```sh
+docker build -f launcher/Dockerfile -t tag-suggestion .
+docker run -p 8501:8501 tag-suggestion          # then open http://127.0.0.1:8501
+```
+
+Only the web app is exposed, on `$PORT` (8501 by default). The API stays inside the container.
+
+**On [Render](https://render.com):** *New → Web Service*, pick this repository, then:
+
+| Setting | Value |
+| --- | --- |
+| Language | Docker |
+| Dockerfile Path | `./launcher/Dockerfile` |
+| Docker Build Context Directory | `.` |
+| Health Check Path | `/_stcore/health` |
+
+Render sets `PORT` itself. Measured RAM after a prediction: about **530 MB with both models**,
+which is more than the free plan's 512 MB, so pick a plan with at least 1 GB. About **275 MB with
+the Classic Model only**: add the environment variable `MODELS=classic` (passed to the build as
+a build argument) to fit the free plan. Render's disk is wiped at each restart, so a model
+trained or downloaded from the training page is lost; the ones baked into the image stay.
 
 ## Results
 
@@ -79,7 +106,8 @@ Tags for more Posts but is less precise on test.
 
 | Path | Contents |
 | --- | --- |
-| `launcher.bat`, `launcher.sh` | Start the app and open the browser |
+| `launcher/launcher.bat`, `launcher/launcher.sh` | Start the app and open the browser |
+| `launcher/Dockerfile` | The app in one Docker image, models included (Render deployment) |
 | `scripts/app.py` | Starts the API and the web app together |
 | `scripts/api.py` | The JSON API (FastAPI); `scripts/jobs.py` runs its trainings and downloads |
 | `scripts/` | Data preparation, both models' training, evaluation, and the paths they share (`paths.py`) |
