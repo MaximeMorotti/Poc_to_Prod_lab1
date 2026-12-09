@@ -15,7 +15,6 @@ import json
 import math
 import shutil
 import time
-from pathlib import Path
 
 import numpy as np
 import torch
@@ -24,11 +23,9 @@ from transformers import AutoModelForSequenceClassification, AutoTokenizer, get_
 
 from evaluation import PRECISION_TARGET, evaluate, tune_confidence_threshold
 from hardware_scan import HardwareProfile, apply_hardware_profile, detect_device, scan_hardware
+from paths import BERT_MODEL_DIR, BERT_SETTINGS_FILE, ROOT
 from prepare_data import load_split, load_tag_vocabulary
 from suggestion import TrainedModel
-
-BERT_MODEL_DIR = Path("models") / "bert_model"
-SUGGESTION_SETTINGS_FILE = "tag_suggestion.json"  # Confidence Threshold and Tag Vocabulary
 
 MAX_TITLE_TOKENS = 32
 EPOCHS = 30  # upper bound; the learning rate decays linearly over all of them
@@ -93,10 +90,9 @@ def bert_scores(model, tokenizer, titles: list[str], device: str) -> np.ndarray:
 
 
 def load_bert_model() -> TrainedModel:
-    settings_file = BERT_MODEL_DIR / SUGGESTION_SETTINGS_FILE
-    if not settings_file.exists():
-        raise SystemExit(f"{settings_file} not found: run `uv run train_bert.py` first")
-    settings = json.loads(settings_file.read_text(encoding="utf-8"))
+    if not BERT_SETTINGS_FILE.exists():
+        raise SystemExit(f"{BERT_SETTINGS_FILE.relative_to(ROOT)} not found: run `uv run train_bert.py` first")
+    settings = json.loads(BERT_SETTINGS_FILE.read_text(encoding="utf-8"))
     device = detect_device()
     tokenizer = AutoTokenizer.from_pretrained(BERT_MODEL_DIR)
     model = AutoModelForSequenceClassification.from_pretrained(BERT_MODEL_DIR).to(device)
@@ -209,10 +205,10 @@ def train() -> None:
     )
 
     settings = {"confidence_threshold": threshold, "tag_vocabulary": tag_vocabulary, "best_epoch": epoch}
-    (staging_dir / SUGGESTION_SETTINGS_FILE).write_text(json.dumps(settings, indent=1), encoding="utf-8")
+    (staging_dir / BERT_SETTINGS_FILE.name).write_text(json.dumps(settings, indent=1), encoding="utf-8")
     shutil.rmtree(BERT_MODEL_DIR, ignore_errors=True)
     staging_dir.rename(BERT_MODEL_DIR)
-    print(f"Saved {BERT_MODEL_DIR}")
+    print(f"Saved {BERT_MODEL_DIR.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

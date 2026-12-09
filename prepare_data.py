@@ -14,10 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-RAW_CSV = Path("stackoverflow_posts.csv")
-DATA_DIR = Path("data")
-POSTS_FILE = DATA_DIR / "posts.csv"
-TAG_VOCABULARY_FILE = DATA_DIR / "tag_vocabulary.json"
+from paths import DATA_DIR, POSTS_FILE, RAW_CSV, ROOT, TAG_VOCABULARY_FILE
 
 MIN_POSTS_PER_TAG = 10
 SPLIT_FRACTIONS = {"train": 0.8, "validation": 0.1, "test": 0.1}
@@ -59,13 +56,13 @@ def prepare(raw_csv: Path = RAW_CSV) -> None:
     posts["tags"] = posts["tags"].map(lambda tags: TAG_SEPARATOR.join(sorted(tags)))
     posts[["post_id", "title", "tags", "split"]].to_csv(POSTS_FILE, index=False)
     TAG_VOCABULARY_FILE.write_text(json.dumps(tag_vocabulary, indent=1), encoding="utf-8")
-    print(f"Saved {POSTS_FILE} and {TAG_VOCABULARY_FILE}")
+    print(f"Saved {POSTS_FILE.relative_to(ROOT)} and {TAG_VOCABULARY_FILE.relative_to(ROOT)}")
 
 
 def load_split(name: str) -> tuple[list[str], list[set[str]]]:
     """Return the Titles and Tag sets of one split: 'train', 'validation' or 'test'."""
     if not POSTS_FILE.exists():
-        raise SystemExit(f"{POSTS_FILE} not found: run `uv run prepare_data.py` first")
+        raise SystemExit(f"{POSTS_FILE.relative_to(ROOT)} not found: run `uv run prepare_data.py` first")
     posts = pd.read_csv(POSTS_FILE, keep_default_na=False)
     posts = posts[posts["split"] == name]
     return posts["title"].tolist(), [set(t.split(TAG_SEPARATOR)) for t in posts["tags"]]

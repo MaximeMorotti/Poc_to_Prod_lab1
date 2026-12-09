@@ -1,0 +1,41 @@
+body { font-family: system-ui, sans-serif; max-width: 960px; margin: 32px auto; padding: 0 16px; color: #222 }
+h1 { font-size: 1.4rem }
+h2 { font-size: 1.1rem; margin: 0 0 8px }
+small { color: #777 }
+
+nav a { margin-right: 14px; color: #39739d; text-decoration: none; font-weight: 600 }
+nav a.on { color: #f48024 }
+
+input { width: 100%; padding: 10px; font-size: 1rem; box-sizing: border-box }
+button, .btn {
+  display: inline-block; margin-top: 8px; padding: 8px 18px; font-size: 1rem; cursor: pointer;
+  background: #f48024; color: #fff; border: 0; border-radius: 4px; text-decoration: none;
+}
+.blue { background: #0a95ff }
+button:disabled { background: #bbb; cursor: not-allowed }
+
+.card { border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin: 16px 0 }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px }
+.grid .card { margin: 0 }
+.badge { display: inline-block; padding: 4px 10px; border-radius: 12px; font-weight: 700; color: #fff }
+.gpu { background: #2e7d32 }
+.cpu { background: #9e6a00 }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0 0 }
+dt { color: #777 }
+
+.track { height: 14px; background: #eee; border-radius: 7px; overflow: hidden; margin: 10px 0 4px }
+.fill { height: 100%; background: #f48024; width: 0; transition: width .4s }
+.fill.indeterminate { width: 30% !important; animation: slide 1.2s infinite linear }
+@keyframes slide { from { margin-left: -30% } to { margin-left: 100% } }
+pre {
+  background: #1e1e1e; color: #ddd; padding: 8px; border-radius: 4px; font-size: .75rem;
+  height: 150px; overflow: auto; white-space: pre-wrap;
+}
+
+table { width: 100%; border-collapse: collapse; margin-top: 20px }
+th, td { border: 1px solid #ddd; padding: 8px; vertical-align: top }
+th { background: #f6f6f6; text-align: left }
+.tag { display: inline-block; padding: 2px 8px; border-radius: 4px; background: #e1ecf4; color: #39739d; margin: 2px 0 }
+.off { opacity: .45 }
+.bar { height: 6px; background: #f48024; border-radius: 3px }
+.error { color: #c62828 }

@@ -6,8 +6,6 @@ the Precision Target, and saves the model with its Confidence Threshold and Tag 
 Usage: uv run train_classic.py
 """
 
-from pathlib import Path
-
 import joblib
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -17,10 +15,9 @@ from sklearn.pipeline import make_pipeline, make_union
 from sklearn.preprocessing import MultiLabelBinarizer
 
 from evaluation import PRECISION_TARGET, tune_confidence_threshold
+from paths import CLASSIC_MODEL_FILE, ROOT
 from prepare_data import load_split, load_tag_vocabulary
 from suggestion import TrainedModel
-
-CLASSIC_MODEL_FILE = Path("models") / "classic_model.joblib"
 
 # Words may contain and start with symbols used by Tags (c#, c++, .net, asp.net-mvc),
 # but a trailing sentence dot is not part of the word.
@@ -45,7 +42,7 @@ def classic_scores(model: dict, titles: list[str]) -> np.ndarray:
 
 def load_classic_model() -> TrainedModel:
     if not CLASSIC_MODEL_FILE.exists():
-        raise SystemExit(f"{CLASSIC_MODEL_FILE} not found: run `uv run train_classic.py` first")
+        raise SystemExit(f"{CLASSIC_MODEL_FILE.relative_to(ROOT)} not found: run `uv run train_classic.py` first")
     model = joblib.load(CLASSIC_MODEL_FILE)
     return TrainedModel(
         name="Classic Model",
@@ -76,7 +73,7 @@ def train() -> None:
 
     CLASSIC_MODEL_FILE.parent.mkdir(exist_ok=True)
     joblib.dump(model, CLASSIC_MODEL_FILE)
-    print(f"Saved {CLASSIC_MODEL_FILE}")
+    print(f"Saved {CLASSIC_MODEL_FILE.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":
