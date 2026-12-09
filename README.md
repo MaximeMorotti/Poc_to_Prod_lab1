@@ -98,9 +98,22 @@ uv run train_bert.py
 ```
 
 Training prints the scan's choices, fine-tunes the chosen variant as a multi-label classifier on
-Titles truncated to 32 tokens for 4 epochs, keeps the epoch with the highest validation Coverage at
-the Precision Target, and saves it with its Confidence Threshold and Tag Vocabulary to
+Titles truncated to 32 tokens for up to 30 epochs with early stopping (it stops once validation
+Coverage has not improved for 3 epochs in a row), keeps the epoch with the highest validation
+Coverage at the Precision Target, and saves it with its Confidence Threshold and Tag Vocabulary to
 `models/bert_model/`. The first run downloads the pretrained weights from Hugging Face.
+
+**No GPU? Train on Colab.** Open [`colab_train_bert.ipynb`](colab_train_bert.ipynb) in
+[Google Colab](https://colab.research.google.com/) (*File → Upload notebook*, or *GitHub* with
+this repository's URL), select a T4 GPU and run every cell. The notebook holds no training code: it
+clones this repository and runs the commands above with the CUDA build of torch (step 3), then
+downloads `bert_model.zip`. Unzip it at the repository root (`tar -xf bert_model.zip`), which
+replaces `models/bert_model/`.
+
+The same code, data split, seed and `uv.lock` give the same model on any NVIDIA GPU, give or take
+a few tenths of a point: the batch size depends on GPU memory (any GPU with at least 8 GiB gets 128,
+the maximum, like Colab's T4), mixed precision is `fp16` on a T4 and `bf16` on recent GPUs (A100,
+RTX 30xx and later), and GPU computations are not exactly deterministic from one card to another.
 
 ### 6. Evaluate
 
@@ -267,6 +280,7 @@ fetch GET /api/status (1/s)  ─────────────► progress
 | `train_classic.py` | Classic Model: TF-IDF word 1–2-grams + char 3–5-grams, one-vs-rest logistic regression |
 | `hardware_scan.py` | Device, BERT variant, batch size, threads and mixed precision for BERT Model training |
 | `train_bert.py` | BERT Model: fine-tuned BERT-family encoder with one sigmoid output per Tag |
+| `colab_train_bert.ipynb` | Launcher that runs `train_bert.py` on a Google Colab GPU and downloads the model |
 | `evaluate.py` | Test-split report for one trained model |
 | `compare.py` | Side-by-side comparison of every trained model and the POC verdict |
 | `predict.py` | Command-line Tag Suggestion |

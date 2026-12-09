@@ -1,10 +1,11 @@
 """BERT Model: fine-tunes the BERT-family encoder chosen by the hardware scan as a multi-label
 classifier (one sigmoid output per Tag in the Tag Vocabulary) on Titles truncated to 32 tokens.
 
-Trains on the train split for a few epochs. After each epoch, the Confidence Threshold is tuned on
-the validation split to reach the Precision Target and the epoch's validation Coverage is measured;
-the epoch with the highest Coverage is kept. The model is saved with its Confidence Threshold and
-Tag Vocabulary.
+Trains on the train split for up to 30 epochs, with early stopping. After each epoch, the
+Confidence Threshold is tuned on the validation split to reach the Precision Target and the epoch's
+validation Coverage is measured; the epoch with the highest Coverage is kept. Training stops early
+once Coverage has not improved for PATIENCE epochs in a row. The model is saved with its Confidence
+Threshold and Tag Vocabulary.
 
 Usage: uv run train_bert.py
 """
@@ -30,11 +31,39 @@ BERT_MODEL_DIR = Path("models") / "bert_model"
 SUGGESTION_SETTINGS_FILE = "tag_suggestion.json"  # Confidence Threshold and Tag Vocabulary
 
 MAX_TITLE_TOKENS = 32
-EPOCHS = 4
+EPOCHS = 30  # upper bound; the learning rate decays linearly over all of them
+# 441 validation Posts make Coverage noisy (about ±2 points): a patience of 1 would stop on noise.
+PATIENCE = 3
 LEARNING_RATE = 5e-5
 WARMUP_FRACTION = 0.1
 SEED = 42
 SCORING_BATCH_SIZE = 128
+
+
+class EarlyStopping:
+    """Counts the epochs in a row whose validation Coverage does not beat the best so far.
+
+    An epoch where no Confidence Threshold reaches the Precision Target (Coverage None) counts as
+    no improvement.
+    """
+
+    def __init__(self, patience: int):
+        self.patience = patience
+        self.best_coverage: float | None = None
+        self.epochs_without_improvement = 0
+
+    def update(self, coverage: float | None) -> bool:
+        """Records one epoch's validation Coverage; True if it is a new best."""
+        if coverage is not None and (self.best_coverage is None or coverage > self.best_coverage):
+            self.best_coverage = coverage
+            self.epochs_without_improvement = 0
+            return True
+        self.epochs_without_improvement += 1
+        return False
+
+    @property
+    def should_stop(self) -> bool:
+        return self.epochs_without_improvement >= self.patience
 
 
 def tokenize(tokenizer, titles: list[str]) -> dict[str, torch.Tensor]:
@@ -125,9 +154,10 @@ def train() -> None:
 
     print(
         f"\nTraining the BERT Model on {len(train_titles)} Posts, {len(tag_vocabulary)} Tags, "
-        f"{EPOCHS} epochs of {batches_per_epoch} batches..."
+        f"up to {EPOCHS} epochs of {batches_per_epoch} batches (early stopping patience {PATIENCE})..."
     )
     best = None  # (validation Coverage, epoch, Confidence Threshold)
+    early_stopping = EarlyStopping(PATIENCE)
     staging_dir = BERT_MODEL_DIR.with_name(BERT_MODEL_DIR.name + ".best")
     for epoch in range(1, EPOCHS + 1):
         model.train()
@@ -153,18 +183,22 @@ def train() -> None:
         try:
             threshold = tune_confidence_threshold(scores, validation_tags, tag_vocabulary)
         except ValueError:
+            coverage = None
             print(f"{report}, no Confidence Threshold reaches {PRECISION_TARGET:.0%} precision on validation")
-            continue
-        coverage = evaluate(scores, validation_tags, tag_vocabulary, threshold).coverage
-        print(
-            f"{report}, validation Coverage {coverage:.1%} at Confidence Threshold {threshold:.4f} "
-            f"({time.perf_counter() - started:.0f} s)"
-        )
-        if best is None or coverage > best[0]:
+        else:
+            coverage = evaluate(scores, validation_tags, tag_vocabulary, threshold).coverage
+            print(
+                f"{report}, validation Coverage {coverage:.1%} at Confidence Threshold {threshold:.4f} "
+                f"({time.perf_counter() - started:.0f} s)"
+            )
+        if early_stopping.update(coverage):
             best = (coverage, epoch, threshold)
             shutil.rmtree(staging_dir, ignore_errors=True)
             model.save_pretrained(staging_dir)
             tokenizer.save_pretrained(staging_dir)
+        if early_stopping.should_stop and epoch < EPOCHS:
+            print(f"Early stopping after epoch {epoch} (no improvement for {PATIENCE} epochs)")
+            break
 
     if best is None:
         raise SystemExit(f"No epoch reached {PRECISION_TARGET:.0%} precision on validation: nothing saved")
