@@ -1,0 +1,21 @@
+# Look of the web app: a race-car theme (glossy red, lightning yellow, asphalt). Read by Streamlit
+# from the working directory (the repository root: scripts/app.py and the Docker image run from it).
+
+[theme]
+base = "dark"
+primaryColor = "#E10600"
+backgroundColor = "#17171B"
+secondaryBackgroundColor = "#26262C"
+textColor = "#F5F5F5"
+linkColor = "#FFD200"
+borderColor = "#3A3A42"
+baseRadius = "0.6rem"
+headingFont = "'Racing Sans One':https://fonts.googleapis.com/css2?family=Racing+Sans+One&display=swap, sans-serif"
+chartCategoricalColors = ["#E10600", "#FFD200", "#FF8A00", "#F5F5F5", "#8C0A0A", "#FFE98A"]
+
+[theme.sidebar]
+backgroundColor = "#B00510"
+secondaryBackgroundColor = "#8C0410"
+textColor = "#FFFFFF"
+linkColor = "#FFD200"
+borderColor = "#FFD200"

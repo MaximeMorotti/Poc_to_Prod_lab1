@@ -35,6 +35,7 @@ RUN uv sync --frozen --no-dev --no-cache
 
 COPY scripts/ scripts/
 COPY ui/ ui/
+COPY .streamlit/ .streamlit/
 COPY launcher/Caddyfile launcher/
 COPY data/stackoverflow_posts.csv data/
 
