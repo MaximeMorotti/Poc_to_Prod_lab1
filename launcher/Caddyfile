@@ -1,0 +1,16 @@
+# Reverse proxy of the Docker image (started by scripts/app.py --proxy-port): one public port for
+# both servers. The API's routes go to FastAPI, everything else (pages, /_stcore websocket) to
+# Streamlit. So https://<host>/docs is the API's documentation and https://<host>/ the web app.
+{
+	admin off
+}
+
+:{$PORT} {
+	@api path /api/* /predict /predict/* /docs /docs/* /redoc /openapi.json
+	handle @api {
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle {
+		reverse_proxy 127.0.0.1:{$UI_PORT}
+	}
+}

@@ -4,6 +4,8 @@ Usage: uv run streamlit run ui/app.py   (the API must be running: uv run scripts
 or start both at once with uv run scripts/app.py.
 """
 
+import os
+
 import streamlit as st
 
 from api_client import API_URL
@@ -17,6 +19,9 @@ page = st.navigation(
         st.Page("test_page.py", title="3. Test des modèles", icon="🏷️", url_path="test"),
     ]
 )
+# Behind the Docker image's proxy the API's documentation is public on this site's /docs;
+# otherwise the browser, on the same machine, reaches the API directly.
+DOCS_URL = os.environ.get("TAG_DOCS_URL", f"{API_URL}/docs")
 with st.sidebar:
-    st.caption(f"API : [{API_URL}/docs]({API_URL}/docs)")
+    st.caption(f"API : [{DOCS_URL}]({DOCS_URL})")
 page.run()

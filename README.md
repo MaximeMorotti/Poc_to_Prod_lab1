@@ -72,7 +72,9 @@ docker build -f launcher/Dockerfile -t tag-suggestion .
 docker run -p 8501:8501 tag-suggestion          # then open http://127.0.0.1:8501
 ```
 
-Only the web app is exposed, on `$PORT` (8501 by default). The API stays inside the container.
+One port is exposed, `$PORT` (8501 by default), behind a reverse proxy (Caddy, `launcher/Caddyfile`):
+`/` is the web app, and `/docs`, `/openapi.json`, `/api/*` and `/predict` are the API. So on Render the
+API's documentation is at `https://<your-service>.onrender.com/docs`.
 
 **On [Render](https://render.com):** *New → Web Service*, pick this repository, then:
 

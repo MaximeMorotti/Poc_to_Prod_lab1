@@ -11,12 +11,14 @@
 # free plan: choose a 1 GB+ plan), about 275 MB with the Classic Model only (fits the free plan).
 #
 # Render: New > Web Service > this repository, Language "Docker", Dockerfile Path
-# "./launcher/Dockerfile", Docker Build Context Directory ".". Render sets PORT; the web app
-# listens on it. Only the web app is public: the API stays inside the container on 127.0.0.1:8000.
+# "./launcher/Dockerfile", Docker Build Context Directory ".". Render sets PORT; a reverse proxy
+# (Caddy, launcher/Caddyfile) listens on it and serves the web app on / and the API on /docs,
+# /api/* and /predict. Behind it the API runs on 127.0.0.1:8000 and the web app on 127.0.0.1:8502.
 
 FROM python:3.13-slim
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.22 /uv /usr/local/bin/uv
+COPY --from=caddy:2 /usr/bin/caddy /usr/local/bin/caddy
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -33,6 +35,7 @@ RUN uv sync --frozen --no-dev --no-cache
 
 COPY scripts/ scripts/
 COPY ui/ ui/
+COPY launcher/Caddyfile launcher/
 COPY data/stackoverflow_posts.csv data/
 
 ARG MODELS="classic bert"
@@ -44,4 +47,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=120s \
     CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ[\"PORT\"]}/_stcore/health', timeout=4)"
 
 # Through sh so that $PORT is expanded; exec so that the app receives Docker's stop signal.
-CMD ["sh", "-c", "exec python scripts/app.py --host 0.0.0.0 --port \"$PORT\""]
+CMD ["sh", "-c", "exec python scripts/app.py --port 8502 --proxy-port \"$PORT\""]
