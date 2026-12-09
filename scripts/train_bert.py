@@ -177,7 +177,7 @@ def train() -> None:
             scheduler.step()
             total_loss += loss.item()
             if step % progress_every == 0 or step == batches_per_epoch:
-                # Read by the web app (app.py) to draw the progress bar.
+                # Read by the API (api.py) to draw the progress bar.
                 print(f"Progress: epoch {epoch}/{EPOCHS}, batch {step}/{batches_per_epoch}", flush=True)
 
         scores = bert_scores(model, tokenizer, validation_titles, profile.device)

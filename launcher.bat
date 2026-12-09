@@ -1,5 +1,5 @@
 @echo off
-rem Starts the web app and opens it in the default browser. Double-click this file.
+rem Starts the API (FastAPI) and the web app (Streamlit), and opens the web app in the default browser. Double-click this file.
 rem Extra arguments go to "uv run": launcher.bat --no-sync keeps a CUDA build of torch.
 title Stack Overflow Tag Suggestion
 cd /d "%~dp0"
@@ -15,7 +15,7 @@ if errorlevel 1 (
     )
 )
 
-echo Demarrage de l'app web : le navigateur s'ouvrira sur http://127.0.0.1:8000
+echo Demarrage de l'app web : le navigateur s'ouvrira sur http://127.0.0.1:8501
 echo (premier lancement : installation des dependances, quelques minutes)
 echo Fermez cette fenetre ou faites Ctrl+C pour arreter l'app.
 echo.

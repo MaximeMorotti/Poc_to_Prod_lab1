@@ -13,28 +13,38 @@ BERT-family encoder). Terms are defined in [CONTEXT.md](CONTEXT.md).
 
 The launcher installs [uv](https://docs.astral.sh/uv/) if it is missing, installs Python and the
 dependencies on the first run (a few minutes), starts the app and opens
-<http://127.0.0.1:8000> in your browser. Close the window (or `Ctrl+C`) to stop the app.
+<http://127.0.0.1:8501> in your browser. Close the window (or `Ctrl+C`) to stop the app.
 
-Without the launcher, from the repository root: `uv run scripts/app.py` (add `--open` to open
-the browser).
+The app is two servers: a **FastAPI** JSON API on <http://127.0.0.1:8000> (it loads the models,
+runs trainings and downloads) and a **Streamlit** web app on <http://127.0.0.1:8501> that only
+calls that API. Without the launcher, from the repository root: `uv run scripts/app.py` starts
+both (add `--open` to open the browser). They can also run separately:
+`uv run scripts/api.py` and `uv run streamlit run ui/app.py`; set `TAG_API_URL` to point the
+web app at an API running elsewhere.
 
 ## Use the app
 
-1. **Training page (`/`).** On each model's card, click **Télécharger le modèle entraîné**: it
+1. **Training page (*1. Entraînement*).** On each model's card, click **Télécharger le modèle entraîné**: it
    downloads the trained model from the
    [`models-v3` release](https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/tag/models-v3)
    (Classic about 45 MB, BERT about 400 MB). You can instead click **Lancer l'entraînement** to
    train it on this machine: about a minute for the Classic Model; the BERT Model needs a GPU to
    train in reasonable time. A progress bar and the last log lines show what is happening. Only
    one download or training runs at a time.
-2. **Statistics page (`/stats`, button *Voir les statistiques*).** Each model's Confidence
+2. **Statistics page (*2. Statistiques*, or *Voir les statistiques*).** Each model's Confidence
    Threshold, precision, Coverage and recall on the validation and test splits, a chart of
    precision and Coverage at every threshold, and the training history of a model trained here.
    The first opening computes the metrics (up to a minute or two for the BERT Model on CPU).
-3. **Test page (`/test`, button *Tester les modèles*).** Type a Title and see the 5 top-scored
+3. **Test page (*3. Test des modèles*, or *Tester les modèles*).** Type a Title and see the 5 top-scored
    Tags of both models side by side. Greyed Tags are below that model's Confidence Threshold, so
    they are not suggested. The first request takes about 20 s while the BERT Model loads.
-4. **API (`/docs`).** Every endpoint, documented and callable from the browser.
+   A toggle replaces both models' Confidence Threshold with one you choose (slider from 0 to 1).
+   The *Batch (fichier CSV)* tab takes a CSV of questions (drag and drop, `,` `;` or tab separated,
+   up to 10 000 rows): it shows each model's top 5 Tags for the first 5 questions and downloads
+   the whole result as a CSV (`<model>_suggested_tags`, `<model>_tag_1..5`, `<model>_score_1..5`).
+   API side: `threshold` is optional on `POST /predict`, and `POST /predict/batch` takes `titles`.
+4. **API (<http://127.0.0.1:8000/docs>).** Every endpoint, documented and callable from the
+   browser.
 
 Each card says whether its model is **présent**, **incomplet** (a file is missing: download it
 again) or **absent**.
@@ -70,8 +80,9 @@ Tags for more Posts but is less precise on test.
 | Path | Contents |
 | --- | --- |
 | `launcher.bat`, `launcher.sh` | Start the app and open the browser |
-| `scripts/app.py` | The web app (FastAPI); `scripts/jobs.py` runs its trainings and downloads |
+| `scripts/app.py` | Starts the API and the web app together |
+| `scripts/api.py` | The JSON API (FastAPI); `scripts/jobs.py` runs its trainings and downloads |
 | `scripts/` | Data preparation, both models' training, evaluation, and the paths they share (`paths.py`) |
-| `web/` | The app's pages (HTML, CSS, JavaScript) |
+| `ui/` | The web app (Streamlit): one file per page, `api_client.py` for its calls to the API |
 | `data/stackoverflow_posts.csv` | The raw dataset; the prepared split is written next to it |
 | `models/` | The downloaded or trained models (git-ignored) |
