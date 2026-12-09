@@ -82,7 +82,9 @@ def batch_size_for(memory_gib: float, gib_per_title: float) -> int:
 
 def mixed_precision_for(device: str) -> str | None:
     if device == "cuda":
-        return "bf16" if torch.cuda.is_bf16_supported() else "fp16"
+        # Without including_emulation=False, GPUs with no native bf16 (T4, sm_75) report True and
+        # run bf16 emulated: slower than fp16.
+        return "bf16" if torch.cuda.is_bf16_supported(including_emulation=False) else "fp16"
     return None
 
 
