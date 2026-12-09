@@ -7,6 +7,7 @@ sorted by descending score. It may be empty.
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
@@ -42,6 +43,9 @@ class TrainedModel:
     tag_vocabulary: list[str]
     confidence_threshold: float
     score: Callable[[list[str]], np.ndarray]  # one score per Tag, for each Title
+    # What training recorded (date, duration, settings, per-epoch history), saved with the model.
+    # None for a model saved before training reports existed.
+    training_report: dict[str, Any] | None = None
 
     def suggest(self, title: str) -> TagSuggestion:
         return tag_suggestion(self.score([title])[0], self.tag_vocabulary, self.confidence_threshold)

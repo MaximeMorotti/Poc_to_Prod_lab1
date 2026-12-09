@@ -39,6 +39,45 @@ def tune_confidence_threshold(
     Only the top-5 scores of each Post can ever be suggested, so they are the only
     candidate thresholds. Raises ValueError when no threshold reaches the target.
     """
+    top_scores, top_correct = _top_scores_and_correct(scores, true_tags, tag_vocabulary)
+    for threshold in np.unique(top_scores):
+        shown = top_scores >= threshold
+        if (shown & top_correct).sum() / shown.sum() >= precision_target:
+            return float(threshold)
+    raise ValueError(f"No Confidence Threshold reaches a precision of {precision_target:.0%}")
+
+
+def threshold_curve(
+    scores: np.ndarray,
+    true_tags: Sequence[set[str]],
+    tag_vocabulary: Sequence[str],
+    max_points: int = 200,
+) -> list[dict[str, float]]:
+    """Precision and Coverage at Confidence Thresholds spread over the candidate thresholds.
+
+    Candidates are the top-5 scores, as in tune_confidence_threshold; at most max_points of them,
+    evenly spaced in rank. Thresholds where no Tag is suggested are left out.
+    """
+    top_scores, top_correct = _top_scores_and_correct(scores, true_tags, tag_vocabulary)
+    candidates = np.unique(top_scores)
+    if len(candidates) > max_points:
+        candidates = candidates[np.linspace(0, len(candidates) - 1, max_points).round().astype(int)]
+    curve = []
+    for threshold in candidates:
+        shown = top_scores >= threshold
+        if shown.any():
+            curve.append({
+                "threshold": float(threshold),
+                "precision": float((shown & top_correct).sum() / shown.sum()),
+                "coverage": float(shown.any(axis=1).mean()),
+            })
+    return curve
+
+
+def _top_scores_and_correct(
+    scores: np.ndarray, true_tags: Sequence[set[str]], tag_vocabulary: Sequence[str]
+) -> tuple[np.ndarray, np.ndarray]:
+    """Each Post's top-5 scores, and whether each of those Tags is one of the Post's true Tags."""
     scores = np.asarray(scores, dtype=float)
     top = np.argsort(-scores, axis=1, kind="stable")[:, :MAX_SUGGESTED_TAGS]
     top_scores = np.take_along_axis(scores, top, axis=1)
@@ -46,12 +85,7 @@ def tune_confidence_threshold(
         [[tag_vocabulary[j] in tags for j in row] for row, tags in zip(top, true_tags)],
         dtype=bool,
     ).reshape(top.shape)
-
-    for threshold in np.unique(top_scores):
-        shown = top_scores >= threshold
-        if (shown & top_correct).sum() / shown.sum() >= precision_target:
-            return float(threshold)
-    raise ValueError(f"No Confidence Threshold reaches a precision of {precision_target:.0%}")
+    return top_scores, top_correct
 
 
 def evaluate(

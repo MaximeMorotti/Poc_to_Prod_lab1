@@ -6,10 +6,11 @@ torch or transformers. Every path is absolute: scripts work from any current dir
 
 from pathlib import Path
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent  # scripts/ lives one level below the repository root
+SCRIPTS_DIR = ROOT / "scripts"
 
-RAW_CSV = ROOT / "stackoverflow_posts.csv"
 DATA_DIR = ROOT / "data"
+RAW_CSV = DATA_DIR / "stackoverflow_posts.csv"
 POSTS_FILE = DATA_DIR / "posts.csv"
 TAG_VOCABULARY_FILE = DATA_DIR / "tag_vocabulary.json"
 
@@ -22,3 +23,20 @@ BERT_SETTINGS_FILE = BERT_MODEL_DIR / "tag_suggestion.json"  # Confidence Thresh
 MODEL_PATHS = {"classic": CLASSIC_MODEL_FILE, "bert": BERT_MODEL_DIR}
 # The file written last when each model is saved: its modification time tells a new model apart.
 SAVED_MARKERS = {"classic": CLASSIC_MODEL_FILE, "bert": BERT_SETTINGS_FILE}
+# Every file a saved model needs to load.
+MODEL_FILES = {
+    "classic": [CLASSIC_MODEL_FILE],
+    "bert": [
+        BERT_MODEL_DIR / name
+        for name in ("config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json")
+    ] + [BERT_SETTINGS_FILE],
+}
+
+
+def model_presence(key: str) -> str:
+    """'present' if every file of the saved model exists and is not empty, 'absent' if none does,
+    'incomplete' otherwise (an interrupted copy, a deleted file...)."""
+    found = [path.is_file() and path.stat().st_size > 0 for path in MODEL_FILES[key]]
+    if all(found):
+        return "present"
+    return "incomplete" if any(path.exists() for path in MODEL_FILES[key]) else "absent"

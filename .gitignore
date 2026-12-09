@@ -1,5 +1,6 @@
 .venv/
 models/
-data/
+data/*
+!data/stackoverflow_posts.csv
 __pycache__/
 *.zip

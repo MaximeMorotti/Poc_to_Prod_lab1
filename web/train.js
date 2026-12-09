@@ -1,6 +1,17 @@
 // Training page: hardware scan, then one card per model polled every second.
 
-const STATUS_LABELS = {idle: 'Pas encore entraîné', running: 'En cours', done: 'Terminé', error: 'Erreur'};
+const STATUS_LABELS = {running: 'En cours', done: 'Terminé', error: 'Erreur'};
+// What is on disk when no job has run since the app started.
+const MODEL_LABELS = {
+  present: '<span class="ok">✓ Modèle présent</span>',
+  incomplete: '<span class="ko">✗ Modèle incomplet : fichiers manquants ou vides, retéléchargez-le</span>',
+  absent: 'Modèle absent : téléchargez-le ou entraînez-le',
+};
+const BUTTON_LABELS = {
+  train: {present: "Relancer l'entraînement", other: "Lancer l'entraînement"},
+  download: {present: 'Retélécharger le modèle', other: 'Télécharger le modèle entraîné'},
+};
+const models = {};  // key -> 'present' | 'incomplete' | 'absent', from the last refresh
 
 async function showScan() {
   const h = await (await fetch('/api/scan')).json();
@@ -19,6 +30,10 @@ async function showScan() {
 }
 
 async function start(action, key) {
+  if (models[key] === 'present') {
+    const what = action === 'train' ? 'Le réentraîner' : 'Le retélécharger';
+    if (!confirm(`Le modèle est déjà présent. ${what} remplacera le modèle actuel. Continuer ?`)) return;
+  }
   const r = await (await fetch(`/api/${action}/${key}`, {method: 'POST'})).json();
   if (!r.ok) alert(r.message);
   refresh();
@@ -32,7 +47,9 @@ function showJob(key, job, anyRunning) {
   fill.classList.toggle('indeterminate',
     job.status === 'running' && job.action === 'train' && key === 'classic' && job.progress < 0.9);
 
-  const label = job.status === 'idle' && job.trained ? 'Modèle déjà entraîné' : STATUS_LABELS[job.status];
+  models[key] = job.model;
+  const present = job.model === 'present';
+  const label = job.status === 'idle' ? MODEL_LABELS[job.model] : STATUS_LABELS[job.status];
   const percent = job.status === 'idle' ? '' : ` - ${(job.progress * 100).toFixed(0)}%`;
   const step = job.step ? ' - ' + esc(job.step) : '';
   card.querySelector('.step').innerHTML = `<small><b>${label}</b>${percent}${step}</small>`;
@@ -40,14 +57,18 @@ function showJob(key, job, anyRunning) {
   const log = card.querySelector('pre');
   log.textContent = job.log.join('\n');
   log.scrollTop = log.scrollHeight;
-  card.querySelectorAll('button').forEach(b => b.disabled = anyRunning);
-  card.querySelector('.test').hidden = !(job.trained && job.status !== 'running');
+  card.querySelectorAll('button').forEach(b => {
+    b.disabled = anyRunning;
+    b.textContent = BUTTON_LABELS[b.dataset.action][present ? 'present' : 'other'];
+  });
+  card.querySelector('.stats-link').hidden = !(present && job.status !== 'running');
 }
 
 async function refresh() {
   const jobs = await (await fetch('/api/status')).json();
   const anyRunning = Object.values(jobs).some(job => job.status === 'running');
   for (const [key, job] of Object.entries(jobs)) showJob(key, job, anyRunning);
+  document.getElementById('test-link').hidden = !Object.values(jobs).some(job => job.model === 'present');
 }
 
 for (const card of document.querySelectorAll('.card[id^="card-"]')) {

@@ -5,7 +5,7 @@ The raw CSV has one row per (Post, Tag) pair. This script regroups the rows into
 drops Posts left with no Tag, and saves one random split by Post with a fixed seed.
 Both the Classic Model and the BERT Model read this same split.
 
-Usage: uv run prepare_data.py
+Usage: uv run scripts/prepare_data.py
 """
 
 import json
@@ -62,7 +62,7 @@ def prepare(raw_csv: Path = RAW_CSV) -> None:
 def load_split(name: str) -> tuple[list[str], list[set[str]]]:
     """Return the Titles and Tag sets of one split: 'train', 'validation' or 'test'."""
     if not POSTS_FILE.exists():
-        raise SystemExit(f"{POSTS_FILE.relative_to(ROOT)} not found: run `uv run prepare_data.py` first")
+        raise SystemExit(f"{POSTS_FILE.relative_to(ROOT)} not found: run `uv run scripts/prepare_data.py` first")
     posts = pd.read_csv(POSTS_FILE, keep_default_na=False)
     posts = posts[posts["split"] == name]
     return posts["title"].tolist(), [set(t.split(TAG_SEPARATOR)) for t in posts["tags"]]

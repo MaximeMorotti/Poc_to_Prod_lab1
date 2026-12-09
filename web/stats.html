@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Statistiques</title>
+  <link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+<nav><a href="/">1. Entraînement</a><a href="/stats" class="on">2. Statistiques</a><a href="/test">3. Test des modèles</a></nav>
+<h1>Statistiques des modèles</h1>
+<p><small>Les métriques sont mesurées sur les splits validation et test au Confidence Threshold de chaque
+modèle, que le modèle ait été entraîné ici ou téléchargé. L'historique d'entraînement n'existe que pour
+un modèle entraîné avec cette version de l'app.</small></p>
+
+<div class="card stats" id="stats-classic"><h2>Classic Model</h2><p>Calcul...</p></div>
+<div class="card stats" id="stats-bert"><h2>BERT Model</h2><p>Calcul... <small>(le premier calcul charge le modèle et score 882 Posts : jusqu'à 1 à 2 min sur CPU)</small></p></div>
+
+<a class="btn blue" href="/test">Tester les modèles &rarr;</a>
+
+<div id="tooltip" class="tooltip" hidden></div>
+<script src="/web/common.js"></script>
+<script src="/web/stats.js"></script>
+</body>
+</html>

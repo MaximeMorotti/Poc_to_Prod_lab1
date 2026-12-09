@@ -1,6 +1,6 @@
 """Suggest Tags for a Title from the command line.
 
-Usage: uv run predict.py "How do I parse JSON in C#?" [--model classic|bert]
+Usage: uv run scripts/predict.py "How do I parse JSON in C#?" [--model classic|bert]
 """
 
 import argparse

@@ -7,7 +7,7 @@ validation Coverage is measured; the epoch with the highest Coverage is kept. Tr
 once Coverage has not improved for PATIENCE epochs in a row. The model is saved with its Confidence
 Threshold and Tag Vocabulary.
 
-Usage: uv run train_bert.py
+Usage: uv run scripts/train_bert.py
 """
 
 import contextlib
@@ -15,6 +15,7 @@ import json
 import math
 import shutil
 import time
+from datetime import datetime
 
 import numpy as np
 import torch
@@ -91,7 +92,7 @@ def bert_scores(model, tokenizer, titles: list[str], device: str) -> np.ndarray:
 
 def load_bert_model() -> TrainedModel:
     if not BERT_SETTINGS_FILE.exists():
-        raise SystemExit(f"{BERT_SETTINGS_FILE.relative_to(ROOT)} not found: run `uv run train_bert.py` first")
+        raise SystemExit(f"{BERT_SETTINGS_FILE.relative_to(ROOT)} not found: run `uv run scripts/train_bert.py` first")
     settings = json.loads(BERT_SETTINGS_FILE.read_text(encoding="utf-8"))
     device = detect_device()
     tokenizer = AutoTokenizer.from_pretrained(BERT_MODEL_DIR)
@@ -101,6 +102,9 @@ def load_bert_model() -> TrainedModel:
         tag_vocabulary=settings["tag_vocabulary"],
         confidence_threshold=settings["confidence_threshold"],
         score=lambda titles: bert_scores(model, tokenizer, titles, device),
+        # Models saved before training reports existed only recorded their best epoch.
+        training_report=settings.get("training_report")
+        or ({"best_epoch": settings["best_epoch"]} if "best_epoch" in settings else None),
     )
 
 
@@ -152,6 +156,8 @@ def train() -> None:
         f"\nTraining the BERT Model on {len(train_titles)} Posts, {len(tag_vocabulary)} Tags, "
         f"up to {EPOCHS} epochs of {batches_per_epoch} batches (early stopping patience {PATIENCE})..."
     )
+    training_started = time.perf_counter()
+    history = []  # one entry per epoch, saved with the model
     best = None  # (validation Coverage, epoch, Confidence Threshold)
     early_stopping = EarlyStopping(PATIENCE)
     staging_dir = BERT_MODEL_DIR.with_name(BERT_MODEL_DIR.name + ".best")
@@ -176,17 +182,23 @@ def train() -> None:
 
         scores = bert_scores(model, tokenizer, validation_titles, profile.device)
         report = f"Epoch {epoch}: train loss {total_loss / batches_per_epoch:.4f}"
+        epoch_record = {"epoch": epoch, "train_loss": total_loss / batches_per_epoch}
         try:
             threshold = tune_confidence_threshold(scores, validation_tags, tag_vocabulary)
         except ValueError:
             coverage = None
             print(f"{report}, no Confidence Threshold reaches {PRECISION_TARGET:.0%} precision on validation")
         else:
-            coverage = evaluate(scores, validation_tags, tag_vocabulary, threshold).coverage
+            metrics = evaluate(scores, validation_tags, tag_vocabulary, threshold)
+            coverage = metrics.coverage
+            epoch_record.update(
+                threshold=threshold, precision=metrics.precision, coverage=coverage, recall=metrics.recall
+            )
             print(
                 f"{report}, validation Coverage {coverage:.1%} at Confidence Threshold {threshold:.4f} "
                 f"({time.perf_counter() - started:.0f} s)"
             )
+        history.append({**epoch_record, "seconds": round(time.perf_counter() - started, 1)})
         if early_stopping.update(coverage):
             best = (coverage, epoch, threshold)
             shutil.rmtree(staging_dir, ignore_errors=True)
@@ -204,7 +216,30 @@ def train() -> None:
         f"Confidence Threshold (lowest reaching {PRECISION_TARGET:.0%} precision on validation): {threshold:.4f}"
     )
 
-    settings = {"confidence_threshold": threshold, "tag_vocabulary": tag_vocabulary, "best_epoch": epoch}
+    training_report = {
+        "trained_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "seconds": round(time.perf_counter() - training_started, 1),
+        "train_posts": len(train_titles),
+        "tags": len(tag_vocabulary),
+        "hardware": f"{profile.device} ({profile.device_name})",
+        "settings": {
+            "bert_variant": profile.bert_variant,
+            "batch_size": profile.batch_size,
+            "mixed_precision": profile.mixed_precision or "off",
+            "max_epochs": EPOCHS,
+            "patience": PATIENCE,
+            "learning_rate": LEARNING_RATE,
+            "max_title_tokens": MAX_TITLE_TOKENS,
+        },
+        "best_epoch": epoch,
+        "history": history,
+    }
+    settings = {
+        "confidence_threshold": threshold,
+        "tag_vocabulary": tag_vocabulary,
+        "best_epoch": epoch,
+        "training_report": training_report,
+    }
     (staging_dir / BERT_SETTINGS_FILE.name).write_text(json.dumps(settings, indent=1), encoding="utf-8")
     shutil.rmtree(BERT_MODEL_DIR, ignore_errors=True)
     staging_dir.rename(BERT_MODEL_DIR)

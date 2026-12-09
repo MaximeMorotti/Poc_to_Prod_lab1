@@ -7,7 +7,7 @@ at least one model reaches the Precision Target (85%) and the Coverage Target (5
 Prints Markdown: the comparison table, example Tag Suggestions from every model (including empty
 ones) and the verdict, ready to paste into the README's results section.
 
-Usage: uv run compare.py
+Usage: uv run scripts/compare.py
 """
 
 import sys

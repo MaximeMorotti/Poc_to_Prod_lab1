@@ -18,7 +18,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from paths import MODEL_PATHS, MODELS_DIR, POSTS_FILE, ROOT, SAVED_MARKERS, TAG_VOCABULARY_FILE
+from paths import (
+    MODEL_PATHS, MODELS_DIR, POSTS_FILE, ROOT, SAVED_MARKERS, SCRIPTS_DIR, TAG_VOCABULARY_FILE, model_presence,
+)
 
 ModelKey = Literal["classic", "bert"]
 Action = Literal["train", "download"]
@@ -70,10 +72,11 @@ def start(key: ModelKey, action: Action) -> tuple[bool, str]:
 
 
 def snapshot(log_lines: int = 15) -> dict[str, dict]:
-    """Every job's state, its last log lines, and whether its model is saved."""
+    """Every job's state, its last log lines, and whether its model is saved: 'present',
+    'incomplete' or 'absent' (see paths.model_presence)."""
     with _lock:
         return {
-            key: {**asdict(job), "log": job.log[-log_lines:], "trained": SAVED_MARKERS[key].exists()}
+            key: {**asdict(job), "log": job.log[-log_lines:], "model": model_presence(key)}
             for key, job in _jobs.items()
         }
 
@@ -110,7 +113,7 @@ def _run_script(key: str, script: str) -> int:
     """Run a script with this Python, feeding its output to the job's log and progress."""
     env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
     process = subprocess.Popen(
-        [sys.executable, script], cwd=ROOT, env=env, text=True, encoding="utf-8", errors="replace",
+        [sys.executable, str(SCRIPTS_DIR / script)], cwd=ROOT, env=env, text=True, encoding="utf-8", errors="replace",
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
     )
     for raw in process.stdout:

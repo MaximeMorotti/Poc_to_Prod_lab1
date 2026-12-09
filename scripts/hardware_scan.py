@@ -3,7 +3,7 @@
 Picks the best device (CUDA -> Intel XPU -> Apple MPS -> CPU), the BERT variant, a batch size
 from GPU memory or RAM, the CPU thread count and the mixed-precision setting, and prints them.
 
-Usage: uv run hardware_scan.py
+Usage: uv run scripts/hardware_scan.py
 """
 
 import os
