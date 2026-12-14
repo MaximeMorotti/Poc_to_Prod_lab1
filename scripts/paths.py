@@ -10,7 +10,13 @@ ROOT = Path(__file__).parent.parent  # scripts/ lives one level below the reposi
 SCRIPTS_DIR = ROOT / "scripts"
 
 DATA_DIR = ROOT / "data"
-RAW_CSV = DATA_DIR / "stackoverflow_posts.csv"
+OLD_CSV = DATA_DIR / "stackoverflow_posts.csv"  # one row per (Post, Tag), Posts from about 2009
+NEW_CSV = DATA_DIR / "stackoverflow_questions.csv"  # one row per Post, recent Titles
+# The raw data every model trains on. This is the only place to choose it: "merged" won the
+# dataset comparison (issue #7); the fallback, if it disappoints on test, is "new".
+DATASETS = {"old": [OLD_CSV], "new": [NEW_CSV], "merged": [OLD_CSV, NEW_CSV]}
+DATASET = "merged"
+RAW_CSVS = DATASETS[DATASET]
 POSTS_FILE = DATA_DIR / "posts.csv"
 TAG_VOCABULARY_FILE = DATA_DIR / "tag_vocabulary.json"
 

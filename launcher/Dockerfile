@@ -37,7 +37,8 @@ COPY scripts/ scripts/
 COPY ui/ ui/
 COPY .streamlit/ .streamlit/
 COPY launcher/Caddyfile launcher/
-COPY data/stackoverflow_posts.csv data/
+# Both raw datasets: scripts/paths.py chooses which ones data preparation reads (today both, merged).
+COPY data/stackoverflow_posts.csv data/stackoverflow_questions.csv data/
 
 ARG MODELS="classic bert"
 RUN .venv/bin/python scripts/jobs.py download ${MODELS}

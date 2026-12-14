@@ -7,7 +7,7 @@ A proof of concept that reads the title of a Stack Overflow question and suggest
 ### Data
 
 **Post**:
-One Stack Overflow question, identified by its post id. It carries one Title and 1 to 5 Tags.
+One Stack Overflow question, identified by its post id (Posts of the new dataset, which have none, get one from their file name and line number). It carries one Title and 1 to 5 Tags.
 _Avoid_: Question (ambiguous with the user's query), row, sample
 
 **Title**:

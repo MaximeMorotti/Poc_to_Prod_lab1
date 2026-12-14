@@ -114,5 +114,5 @@ Tags for more Posts but is less precise on test.
 | `scripts/api.py` | The JSON API (FastAPI); `scripts/jobs.py` runs its trainings and downloads |
 | `scripts/` | Data preparation, both models' training, evaluation, and the paths they share (`paths.py`) |
 | `ui/` | The web app (Streamlit): one file per page, `api_client.py` for its calls to the API |
-| `data/stackoverflow_posts.csv` | The raw dataset; the prepared split is written next to it |
+| `data/stackoverflow_posts.csv`, `data/stackoverflow_questions.csv` | The old and new raw datasets; `scripts/paths.py` chooses which one is used (today both, merged) and the prepared split is written next to them |
 | `models/` | The downloaded or trained models (git-ignored) |
