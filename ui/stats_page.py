@@ -178,7 +178,7 @@ def show_model(key: str) -> None:
     with st.container(border=True):
         st.subheader(NAMES[key])
         try:
-            with st.spinner("Calcul... (le premier calcul charge le modèle et score 882 Posts : jusqu'à 1 à 2 min sur CPU)"
+            with st.spinner("Calcul... (le premier calcul charge le modèle et score les splits de validation et de test : jusqu'à 1 à 2 min sur CPU)"
                             if key == "bert" else "Calcul..."):
                 s = api.stats(key)
         except api.ApiError as error:

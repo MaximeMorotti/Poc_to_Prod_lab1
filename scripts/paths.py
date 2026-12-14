@@ -12,10 +12,11 @@ SCRIPTS_DIR = ROOT / "scripts"
 DATA_DIR = ROOT / "data"
 OLD_CSV = DATA_DIR / "stackoverflow_posts.csv"  # one row per (Post, Tag), Posts from about 2009
 NEW_CSV = DATA_DIR / "stackoverflow_questions.csv"  # one row per Post, recent Titles
-# The raw data every model trains on. This is the only place to choose it: "merged" won the
-# dataset comparison (issue #7); the fallback, if it disappoints on test, is "new".
+# The raw data every model trains on. This is the only place to choose it. "merged" won the
+# dataset comparison (issue #7) but missed the Precision Target on test with every Classic Model
+# setting tried (80-82%), so the fallback "new" is used (issue #9).
 DATASETS = {"old": [OLD_CSV], "new": [NEW_CSV], "merged": [OLD_CSV, NEW_CSV]}
-DATASET = "merged"
+DATASET = "new"
 RAW_CSVS = DATASETS[DATASET]
 POSTS_FILE = DATA_DIR / "posts.csv"
 TAG_VOCABULARY_FILE = DATA_DIR / "tag_vocabulary.json"

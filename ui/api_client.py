@@ -52,7 +52,7 @@ def start(action: str, key: str) -> dict:
 
 def stats(key: str) -> dict | None:
     """The model's metrics, threshold curve and training report; None if it is not trained or downloaded."""
-    response = _call("GET", f"/api/stats/{key}", timeout=600)  # first call scores 882 Posts: minutes on CPU
+    response = _call("GET", f"/api/stats/{key}", timeout=600)  # first call scores the validation and test splits: minutes on CPU
     if response.status_code == 404:
         return None
     return _json(response)

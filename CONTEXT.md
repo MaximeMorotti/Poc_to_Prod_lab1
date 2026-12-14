@@ -51,7 +51,7 @@ _Avoid_: Minimum coverage, success rate
 ### Models
 
 **Classic Model**:
-The tag suggester built with traditional machine learning on word features, without pretrained language models.
+The tag suggester built with traditional machine learning on word and character features, without pretrained language models.
 _Avoid_: Baseline, old-school model, ML model
 
 **BERT Model**:

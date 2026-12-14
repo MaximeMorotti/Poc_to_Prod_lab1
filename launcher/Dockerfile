@@ -8,7 +8,7 @@
 # soon as it starts (Render's disk is wiped at every restart). MODELS picks which ones:
 #   docker build --build-arg MODELS=classic ...     the Classic Model only
 # RAM measured after a prediction: about 530 MB with both models (above the 512 MB of Render's
-# free plan: choose a 1 GB+ plan), about 275 MB with the Classic Model only (fits the free plan).
+# free plan: choose a 1 GB+ plan), about 320 MB with the Classic Model only (fits the free plan).
 #
 # Render: New > Web Service > this repository, Language "Docker", Dockerfile Path
 # "./launcher/Dockerfile", Docker Build Context Directory ".". Render sets PORT; a reverse proxy
@@ -37,8 +37,9 @@ COPY scripts/ scripts/
 COPY ui/ ui/
 COPY .streamlit/ .streamlit/
 COPY launcher/Caddyfile launcher/
-# Both raw datasets: scripts/paths.py chooses which ones data preparation reads (today both, merged).
-COPY data/stackoverflow_posts.csv data/stackoverflow_questions.csv data/
+# The raw dataset scripts/paths.py chooses (DATASET = "new"). If it changes, copy the files it
+# names here and in .dockerignore, or training from the web app fails.
+COPY data/stackoverflow_questions.csv data/
 
 ARG MODELS="classic bert"
 RUN .venv/bin/python scripts/jobs.py download ${MODELS}

@@ -4,7 +4,7 @@ import streamlit as st
 
 import api_client as api
 
-MODELS = {"classic": ("Classic Model", "TF-IDF + régression logistique"), "bert": ("BERT Model", "encodeur fine-tuné")}
+MODELS = {"classic": ("Classic Model", "TF-IDF + SVM linéaire calibré"), "bert": ("BERT Model", "encodeur fine-tuné")}
 STATUS_LABELS = {"running": "En cours", "done": "Terminé", "error": "Erreur"}
 # What is on disk when no job has run since the API started.
 MODEL_LABELS = {

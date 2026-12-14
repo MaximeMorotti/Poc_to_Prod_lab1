@@ -3,7 +3,7 @@
 Reads the Title of a Stack Overflow Post and returns a **Tag Suggestion**: at most 5 Tags, each
 with a confidence score. The list is empty when no Tag reaches the model's **Confidence
 Threshold**, tuned so that 85% of suggested Tags are correct. Two models are compared in a web
-app: a **Classic Model** (TF-IDF + logistic regression) and a **BERT Model** (a fine-tuned
+app: a **Classic Model** (TF-IDF + calibrated linear SVM) and a **BERT Model** (a fine-tuned
 BERT-family encoder). Terms are defined in [CONTEXT.md](CONTEXT.md).
 
 ## Start the app
@@ -26,8 +26,8 @@ web app at an API running elsewhere.
 
 1. **Training page (*1. Entraînement*).** On each model's card, click **Télécharger le modèle entraîné**: it
    downloads the trained model from the
-   [`models-v3` release](https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/tag/models-v3)
-   (Classic about 45 MB, BERT about 400 MB). You can instead click **Lancer l'entraînement** to
+   [`models-v4` release](https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/tag/models-v4)
+   (Classic about 25 MB, BERT about 400 MB). You can instead click **Lancer l'entraînement** to
    train it on this machine: about a minute for the Classic Model; the BERT Model needs a GPU to
    train in reasonable time. A progress bar and the last log lines show what is happening. Only
    one download or training runs at a time.
@@ -85,24 +85,45 @@ API's documentation is at `https://<your-service>.onrender.com/docs`.
 | Docker Build Context Directory | `.` |
 | Health Check Path | `/_stcore/health` |
 
-Render sets `PORT` itself. Measured RAM after a prediction: about **530 MB with both models**,
-which is more than the free plan's 512 MB, so pick a plan with at least 1 GB. About **275 MB with
+Render sets `PORT` itself. Measured RAM after a prediction: about **530 MB with both models**
+(measured with the former Classic Model),
+which is more than the free plan's 512 MB, so pick a plan with at least 1 GB. About **320 MB with
 the Classic Model only**: add the environment variable `MODELS=classic` (passed to the build as
 a build argument) to fit the free plan. Render's disk is wiped at each restart, so a model
 trained or downloaded from the training page is lost; the ones baked into the image stay.
 
 ## Results
 
-On the test split (441 Posts), each model at its own Confidence Threshold:
+The Classic Model is trained on the new dataset (`data/stackoverflow_questions.csv`: 3,589 Posts
+kept, 187 Tags in the Tag Vocabulary, split 2871/359/359). On its test split (359 Posts), at its
+Confidence Threshold tuned on validation (`uv run scripts/compare.py classic`):
 
 | Model | Confidence Threshold | Precision | Coverage | Recall |
 | --- | ---: | ---: | ---: | ---: |
-| Classic Model | 0.9212 | 87.9% | 43.8% | 24.3% |
-| BERT Model | 0.6172 | 82.2% | 47.8% | 23.3% |
+| Classic Model | 0.5451 | 87.5% | 43.7% | 29.0% |
 
-The POC needed precision ≥ 85% and Coverage (share of Posts that get at least one Tag) ≥ 50%:
-**no model reaches both**. The Classic Model keeps the precision promise; the BERT Model suggests
-Tags for more Posts but is less precise on test.
+The POC needs precision ≥ 85% and Coverage (share of Posts that get at least one Tag) ≥ 50%:
+**the Classic Model keeps the precision promise but misses the Coverage Target**, so the POC
+still fails. It serves a request in about 30 ms on CPU.
+
+How it was chosen. Each setting is scored by its validation Coverage at the Precision Target; the
+test split is used once per dataset, on the winner. Figures on test:
+
+| Data, model | Test Posts | Precision | Coverage | Recall |
+| --- | ---: | ---: | ---: | ---: |
+| Old dataset, former Classic Model (`models-v3`) | 441 | 87.9% | 43.8% | 24.3% |
+| Old + new merged, former settings | 817 | 82.2% | 44.2% | 23.0% |
+| Old + new merged, best setting (logistic regression, C=300, char 2-4-grams) | 817 | 80.2% | 49.7% | 24.8% |
+| New dataset, former settings | 359 | 85.9% | 40.4% | 26.1% |
+| **New dataset, best setting (calibrated linear SVM, char 2-4-grams)** | 359 | **87.5%** | **43.7%** | **29.0%** |
+
+Merged data gave the most Coverage, but every setting reached 85% precision on validation and fell
+to 80-82% on test, so it breaks the promise made to the Author. On the new dataset the Classic
+Model matches the former one's precision and Coverage with more recall; its test split is small
+(precision ±2.3 points). The BERT Model of the release is still the one trained on the old dataset
+(test: 82.2% precision, 47.8% Coverage); whether to keep, replace or drop it is studied next.
+Until then, its figures on the statistics page are not comparable: the new split holds Posts it
+was trained on, and its Tag Vocabulary is the old one.
 
 ## Project layout
 
@@ -114,5 +135,5 @@ Tags for more Posts but is less precise on test.
 | `scripts/api.py` | The JSON API (FastAPI); `scripts/jobs.py` runs its trainings and downloads |
 | `scripts/` | Data preparation, both models' training, evaluation, and the paths they share (`paths.py`) |
 | `ui/` | The web app (Streamlit): one file per page, `api_client.py` for its calls to the API |
-| `data/stackoverflow_posts.csv`, `data/stackoverflow_questions.csv` | The old and new raw datasets; `scripts/paths.py` chooses which one is used (today both, merged) and the prepared split is written next to them |
+| `data/stackoverflow_posts.csv`, `data/stackoverflow_questions.csv` | The old and new raw datasets; `scripts/paths.py` chooses which one is used (today the new one) and the prepared split is written next to them |
 | `models/` | The downloaded or trained models (git-ignored) |

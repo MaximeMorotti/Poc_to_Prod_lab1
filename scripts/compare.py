@@ -7,9 +7,10 @@ at least one model reaches the Precision Target (85%) and the Coverage Target (5
 Prints Markdown: the comparison table, example Tag Suggestions from every model (including empty
 ones) and the verdict, ready to paste into the README's results section.
 
-Usage: uv run scripts/compare.py
+Usage: uv run scripts/compare.py [classic] [bert]   (default: every model)
 """
 
+import argparse
 import sys
 from dataclasses import dataclass
 
@@ -106,9 +107,13 @@ def verdict(results: list[ModelResult]) -> str:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("models", nargs="*", choices=list(MODELS), help="the models to compare (default: all)")
+    keys = list(dict.fromkeys(parser.parse_args().models)) or list(MODELS)
+
     sys.stdout.reconfigure(encoding="utf-8")  # "≥" does not exist in the Windows console's code page
     titles, true_tags = load_split("test")
-    results = [measure(load(), titles, true_tags) for load in MODELS.values()]
+    results = [measure(MODELS[key](), titles, true_tags) for key in keys]
 
     print(f"### Comparison on the test split ({len(titles)} Posts)\n")
     print(comparison_table(results))

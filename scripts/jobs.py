@@ -30,7 +30,7 @@ Action = Literal["train", "download"]
 
 TRAIN_SCRIPTS = {"classic": "train_classic.py", "bert": "train_bert.py"}
 # The trained models, published as one zip per model holding models/<file or folder>.
-MODELS_RELEASE = "https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/download/models-v3"
+MODELS_RELEASE = "https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/download/models-v4"
 MAX_LOG_LINES = 200
 
 # train_bert.py prints this line after each group of batches.
