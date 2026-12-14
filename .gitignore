@@ -2,5 +2,6 @@
 models/
 data/*
 !data/stackoverflow_posts.csv
+!data/stackoverflow_questions.csv
 __pycache__/
 *.zip
