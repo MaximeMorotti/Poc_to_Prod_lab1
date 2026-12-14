@@ -121,9 +121,71 @@ Merged data gave the most Coverage, but every setting reached 85% precision on v
 to 80-82% on test, so it breaks the promise made to the Author. On the new dataset the Classic
 Model matches the former one's precision and Coverage with more recall; its test split is small
 (precision ±2.3 points). The BERT Model of the release is still the one trained on the old dataset
-(test: 82.2% precision, 47.8% Coverage); whether to keep, replace or drop it is studied next.
-Until then, its figures on the statistics page are not comparable: the new split holds Posts it
-was trained on, and its Tag Vocabulary is the old one.
+(test: 82.2% precision, 47.8% Coverage). Its figures on the statistics page are not comparable:
+the new split holds Posts it was trained on, and its Tag Vocabulary is the old one. Whether a
+lighter deep model can replace it is studied below.
+
+### Deep learning study: can a light model replace the BERT Model? (issue #10)
+
+The BERT Model is too costly for Render (about 400 MB of weights, 530 MB of RAM with both models,
+about 20 s to load). A deep model replaces it only if it fits this production budget **and** does
+really better than the Classic Model, judged as the POC judges every model: Coverage at the
+Precision Target, on test.
+
+**Budget on Render.** RAM after a prediction ≤ 512 MB for the whole app (API, web app and proxy:
+the free plan); the model loaded in about 10 s; about 200 ms per Title on CPU. The free plan gives
+0.1 CPU, where the Classic Model alone already answers `/predict` in 203 ms: so the latency target
+is read as "at most a few tens of ms more than the Classic Model on one CPU", and the free-plan
+figures are given too.
+
+**Candidates.** Both start from `all-MiniLM-L6-v2` (a 22M-parameter sentence encoder, 6 layers)
+and run in production with ONNX Runtime and `tokenizers`, without torch or transformers. Each was
+trained on the train split, on CPU (this laptop), its weight format (fp32, int8, int8 per channel)
+and Confidence Threshold chosen on validation, then measured once on test
+(`uv run --with onnxruntime==1.32.0 --with onnx==1.23.2 scripts/study_deep_candidates.py`):
+
+- **Embeddings:** the encoder stays frozen; a one-vs-rest logistic regression (C=10) is trained on
+  its mean-pooled Title embeddings. 45 s of training; int8 weights won on validation (22 MB).
+- **Fine-tuned MiniLM:** the whole encoder is fine-tuned with one sigmoid output per Tag (the BERT
+  Model's recipe, early stopping on validation Coverage): best epoch 12 of 16, 24 min of training.
+  fp32 weights won on validation (87 MB); int8 moved scores by up to 0.69 and lost Coverage.
+
+| Model (test split, 359 Posts) | Confidence Threshold | Precision | Coverage | Recall |
+| --- | ---: | ---: | ---: | ---: |
+| Classic Model | 0.5451 | **87.5%** | 43.7% | 29.0% |
+| Embeddings candidate | 0.6143 | 83.4% | 50.1% | 28.0% |
+| Fine-tuned MiniLM candidate | 0.8971 | 82.4% | **63.8%** | **40.1%** |
+
+On validation, both candidates reached the Precision Target with more Coverage than the Classic
+Model (47.9% and 63.2% against 45.7%); on test, both fall below it.
+
+**Cost**, measured through the API in the Docker image (`uv run scripts/study_deep_cost.py
+--cpus 1`, then `--cpus 0.1`): the image is built with the Classic Model only, and a candidate's
+image adds ONNX Runtime and the candidate next to it. `/predict` answers for every deployed model;
+`/predict/batch` sends the 359 test Titles at once. Load time is a fresh process importing the
+code and loading the model (most of it is importing numpy and scikit-learn, shared by every model).
+
+| Deployed models | Image (compressed / on disk) | RAM after predictions | Load time | First `/predict` | `/predict` | `/predict/batch`, per Title |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 CPU: Classic only | 594 MB / 2.77 GB | 319 MB | 2.0 s | 0.3 s | 33 ms | 0.3 ms |
+| 1 CPU: Classic + Embeddings | 637 MB / 2.92 GB | 358 MB | 1.8 s | 0.4 s | 36 ms | 6.4 ms |
+| 1 CPU: Classic + Fine-tuned MiniLM | 703 MB / 3.06 GB | 445 MB | 2.7 s | 0.6 s | 34 ms | 9.9 ms |
+| 0.1 CPU (free plan): Classic only | | 309 MB | 16.4 s | 2.2 s | 203 ms | 2.0 ms |
+| 0.1 CPU: Classic + Embeddings | | 359 MB | 13.7 s | 3.2 s | 294 ms | 42 ms |
+| 0.1 CPU: Classic + Fine-tuned MiniLM | | 447 MB | 15.8 s | 4.7 s | 299 ms | 88 ms |
+
+Both candidates fit the budget: at most 447 MB of RAM with the Classic Model (the BERT Model needed
+530 MB), loaded in under 3 s on one CPU, a few ms more per request than the Classic Model alone.
+
+**Decision: no-go.** No candidate passes, because neither keeps the Precision Target on test (83.4%
+and 82.4%, against 85%). The precision promise made to the Author is the reason the merged data
+was rejected in issue #9, so the same rule applies here. The fine-tuned MiniLM is the most
+promising model of the project: it fits the free plan and suggests Tags for 20 more Posts in 100
+than the Classic Model. It misses only the Precision Target, by 2.6 points, on a test split where
+precision is measured to about ±2 points. Making its Confidence Threshold hold from validation to
+test (a larger validation split, or a threshold tuned by cross-validation) is a possible next
+study. Meanwhile, the app deploys the Classic Model only, and the BERT Model is abandoned in its
+current state (issue #11).
 
 ## Project layout
 
@@ -134,6 +196,7 @@ was trained on, and its Tag Vocabulary is the old one.
 | `scripts/app.py` | Starts the API and the web app together |
 | `scripts/api.py` | The JSON API (FastAPI); `scripts/jobs.py` runs its trainings and downloads |
 | `scripts/` | Data preparation, both models' training, evaluation, and the paths they share (`paths.py`) |
+| `scripts/study_deep_candidates.py`, `scripts/study_deep_cost.py` | The deep learning study (issue #10): train and score the light candidates, then measure their cost in the Docker image |
 | `ui/` | The web app (Streamlit): one file per page, `api_client.py` for its calls to the API |
 | `data/stackoverflow_posts.csv`, `data/stackoverflow_questions.csv` | The old and new raw datasets; `scripts/paths.py` chooses which one is used (today the new one) and the prepared split is written next to them |
 | `models/` | The downloaded or trained models (git-ignored) |
