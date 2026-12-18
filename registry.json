@@ -31,13 +31,49 @@
         "sha256": "2329a0e4e46264f32e2505859436eef91c39de2a9a79243ba923460ef5d6acc7",
         "bytes": 19769
       }
+    },
+    "bert-20261218-140442": {
+      "id": "bert-20261218-140442",
+      "model": "bert",
+      "trained_at": "2026-12-18T14:04:42+01:00",
+      "threshold": 0.6818590760231018,
+      "metrics": {
+        "validation": {
+          "precision": 0.8007968127490039,
+          "coverage": 0.5598885793871866,
+          "recall": 0.3160377358490566,
+          "n_posts": 359,
+          "n_suggested_tags": 251
+        },
+        "test": {
+          "precision": 0.7824427480916031,
+          "coverage": 0.5654596100278552,
+          "recall": 0.32643312101910826,
+          "n_posts": 359,
+          "n_suggested_tags": 262
+        }
+      },
+      "file": {
+        "name": "bert_model.npz",
+        "sha256": "8bc1f1d2bf9f586c345888b2cc0dac0e2e90eb22a85c73ab517793aa3d443b09",
+        "bytes": 20024655
+      },
+      "report": {
+        "name": "bert_model.report.json",
+        "sha256": "bdc6dfbb01f446db0b2ca8d8451b662d2b719041dba4f1469743d94393cfbc5b",
+        "bytes": 22481
+      }
     }
   },
   "models": {
     "classic": {
       "published": "classic-20261214-161351",
       "previous": null
+    },
+    "bert": {
+      "published": "bert-20261218-140442",
+      "previous": null
     }
   },
-  "changes": 1
+  "changes": 2
 }
