@@ -9,7 +9,6 @@ from test_sign_in import sign_in
 
 import register
 from predict import MODELS
-from registry import ChangeRefused
 from report import write_report
 
 
@@ -121,6 +120,12 @@ def test_a_missing_workflow_or_permission_is_a_clear_error(admin, github_setting
     assert "Actions" in refused.json()["error"] and "404" in refused.json()["error"]
 
 
+def test_an_unconfirmed_start_does_not_invite_to_start_again(admin, github_settings):
+    github_settings.down = True
+    error = train(admin, "classic").json()["error"]
+    assert "pas confirmé" in error and "permission" not in error
+
+
 def test_github_down_is_a_clear_error(admin, github_settings):
     github_settings.down = True
     for refused in (train(admin, "classic"), admin.get("/api/admin/trainings")):
@@ -141,6 +146,7 @@ def test_a_trained_model_becomes_a_candidate_with_its_results(admin, github_sett
     [candidate] = bert["candidates"]
     assert candidate["id"] == version.id
     assert set(candidate["metrics"]) == {"validation", "test"}
+    assert candidate["url"] == f"{github_settings.url}/{REPOSITORY}/releases/tag/{version.id}"
     assert candidate["below_target"]  # its weights are random: kept, and flagged
     report = json.loads(github_settings.releases[version.id]["bert_model.report.json"])
     assert report["training"]["history"] == [{"epoch": 1, "train_loss": 0.5}]
@@ -162,7 +168,7 @@ def test_a_file_too_big_for_the_server_is_not_a_candidate(github_settings, small
 
 def assert_refused(fake_github, key: str, reason: str) -> None:
     before = fake_github.registry
-    with pytest.raises(ChangeRefused, match=reason):
+    with pytest.raises(register.ModelRefused, match=reason):
         register.register(key)
     assert fake_github.registry == before
     assert fake_github.releases == {}

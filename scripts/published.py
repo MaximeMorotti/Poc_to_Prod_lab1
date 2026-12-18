@@ -26,13 +26,12 @@ import paths
 import registry as registries
 from model_store import ModelFile, ModelStore, ModelUnavailable
 from paths import MODEL_FILES, MODEL_NAMES, fingerprint, model_presence
-from registry import ModelVersion, Registry, RegistryError
+from registry import NO_REGISTRY, ModelVersion, Registry, RegistryError
 from report import read_report
 
 SYNC_SECONDS = 5 * 60  # without a token, GitHub accepts 60 reads per hour
 FIRST_SYNC_SECONDS = 20  # the app starts after that, even if GitHub is slow: app.py gives up at 120 s
 LATE_ANSWER_SECONDS = 60  # after a change, how long GitHub may still answer with the registry of before
-NO_REGISTRY = "Ce serveur n'utilise pas de registre : réglez MODEL_REGISTRY"
 
 
 class VersionUnusable(Exception):

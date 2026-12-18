@@ -1,6 +1,6 @@
 """Admin page: sign-in with GitHub, then the trainings (start one, see the last ones) and the Model
-Versions: compare the Candidates with the Published Version, publish one, or go back to the previous version. The API decides who is an Administrator and
-checks every change; this page only shows them."""
+Versions: compare the Candidates with the Published Version, publish one, or go back to the previous
+version. The API decides who is an Administrator and checks every change; this page only shows them."""
 
 from datetime import datetime
 
@@ -22,6 +22,8 @@ def same_tab_link(label: str, url: str) -> None:
     st.markdown(f'<a href="{url}" target="_self">{label}</a>', unsafe_allow_html=True)
 
 
+GITHUB_LINK = st.column_config.LinkColumn(display_text="Voir sur GitHub")
+
 # ---------------------------------------------------------------- Model Versions
 
 
@@ -40,11 +42,13 @@ def comparison(model: dict) -> pd.DataFrame:
             "Version": version["id"],
             "État": "Publiée" if is_published else "Précédente" if version["id"] == previous else "Candidate",
             "Entraînée le": datetime.fromisoformat(version["trained_at"]).strftime("%d/%m/%Y %H:%M"),
+            "Précision (validation)": pct(version["metrics"]["validation"]["precision"]),
             "Précision (test)": pct(test["precision"]),
             "Precision Target": "⚠️ manqué" if version["below_target"] else "✓ atteint",
             "Coverage (test)": pct(test["coverage"]),
             "Recall (test)": pct(test["recall"]),
             "Confidence Threshold": f"{version['threshold']:.4f}",
+            "Réglages et historique": version["url"],
         })
     return pd.DataFrame(rows)
 
@@ -86,7 +90,7 @@ def model_versions(key: str, model: dict) -> None:
         if table.empty:
             st.info("Aucune version dans le registre.")
             return
-        st.dataframe(table, hide_index=True, width="stretch")
+        st.dataframe(table, hide_index=True, width="stretch", column_config={"Réglages et historique": GITHUB_LINK})
         publish_form(key, model)
         if model["previous"]:
             previous = model["previous"]["id"]
@@ -117,7 +121,8 @@ def versions_section() -> None:
 
 # ---------------------------------------------------------------- trainings
 
-MODEL_CHOICES = {"Classic Model": ["classic"], "BERT Model": ["bert"], "Les deux": ["classic", "bert"]}
+MODEL_NAMES = {"classic": "Classic Model", "bert": "BERT Model"}
+MODEL_CHOICES = {**{name: [key] for key, name in MODEL_NAMES.items()}, "Les deux": list(MODEL_NAMES)}
 TRAINING_STATES = {"running": "⏳ En cours", "succeeded": "✓ Réussi", "failed": "✗ Échec"}
 
 
@@ -141,18 +146,16 @@ def trainings_section() -> None:
     if not trainings:
         st.info("Aucun entraînement pour le moment.")
         return
-    names = {key: name for name, keys in MODEL_CHOICES.items() for key in keys if len(keys) == 1}
     rows = [
         {
-            "Modèles": ", ".join(names[key] for key in training["models"]) or "-",
+            "Modèles": ", ".join(MODEL_NAMES[key] for key in training["models"]) or "-",
             "État": TRAINING_STATES[training["state"]],
             "Lancé le (UTC)": datetime.fromisoformat(training["started_at"]).strftime("%d/%m/%Y %H:%M"),
             "Exécution": training["url"],
         }
         for training in trainings
     ]
-    link = st.column_config.LinkColumn(display_text="Voir sur GitHub")
-    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", column_config={"Exécution": link})
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", column_config={"Exécution": GITHUB_LINK})
     if any(len(training["models"]) > 1 and training["state"] == "failed" for training in trainings):
         st.caption("Quand un des deux modèles échoue, l'autre devient quand même un Candidate.")
 

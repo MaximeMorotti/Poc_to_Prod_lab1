@@ -1,7 +1,7 @@
 """The JSON API (FastAPI): Tag Suggestions of the model the Author chose, each model's results and
 file, and for the Administrators the sign-in (auth.py), the publication of Model Versions
-(published.py) and the trainings (trainings.py), which GitHub runs: the API never trains. It serves no page: the web app is the Streamlit app in ui/, which
-calls this API.
+(published.py) and the trainings (trainings.py), which GitHub runs: the API never trains. It serves
+no page: the web app is the Streamlit app in ui/, which calls this API.
 
 Usage: uv run scripts/api.py   then the API answers on http://127.0.0.1:8000
   (scripts/app.py starts it together with the Streamlit app; the launchers use that)
@@ -20,14 +20,16 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException
 
+import github
+import registry as registries
 import trainings
 from auth import admin_router, auth_router
 from evaluation import PRECISION_TARGETS
 from model_store import ModelUnavailable, TooManyWaiting
 from paths import MODEL_NAMES
-from published import FIRST_SYNC_SECONDS, NO_REGISTRY, PublishedModels, VersionUnusable
+from published import FIRST_SYNC_SECONDS, PublishedModels, VersionUnusable
 from rate_limit import RateLimit
-from registry import ChangeRefused, ModelVersion, RegistryError, SplitMetrics, UnknownVersion
+from registry import NO_REGISTRY, ChangeRefused, ModelVersion, RegistryError, SplitMetrics, UnknownVersion
 from suggestion import MAX_SUGGESTED_TAGS, TrainedModel
 from trainings import Training, TrainingError
 
@@ -143,6 +145,7 @@ class VersionSummary(BaseModel):
     trained_at: str
     threshold: float
     metrics: dict[Literal["validation", "test"], SplitMetrics]
+    url: str  # its release: results, settings and history of the training, files
     below_target: bool  # publishing it needs an explicit confirmation
 
 
@@ -314,6 +317,7 @@ def version_summary(version: ModelVersion | None) -> VersionSummary | None:
         trained_at=version.trained_at,
         threshold=version.threshold,
         metrics=version.metrics,
+        url=github.release_url(registries.repository(), version.id),
         below_target=version.below_target,
     )
 

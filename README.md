@@ -44,8 +44,9 @@ web app at an API running elsewhere.
    threshold, and its training history. Everything is read from the report saved with the model, so
    opening the page loads no model.
 3. **Admin page (*Administration*).** Administrators [sign in with GitHub](#sign-in-of-the-administrators)
-   there, then [start a training](#train-from-the-admin-page) and see the state of the last ones, compare each model's Candidates with its Published Version, publish one, or go back to
-   the previous version: see [Publish a Model Version](#publish-a-model-version).
+   there, then [start a training](#train-from-the-admin-page) and see the state of the last ones,
+   compare each model's Candidates with its Published Version, publish one, or go back to the previous
+   version: see [Publish a Model Version](#publish-a-model-version).
 4. **API (<http://127.0.0.1:8000/docs>).** Every endpoint, documented and callable from the
    browser. One visitor may send 30 `/predict` and 5 `/predict/batch` requests per minute, from the web
    app or directly; beyond that the API answers 429 and says when to try again.
@@ -231,8 +232,8 @@ The image sets `OPENBLAS_NUM_THREADS=1`: otherwise NumPy starts one thread per c
 and `/predict` took 396 ms on 1 CPU with both models. On the free plan, keep the BERT Model's batches
 small: other predictions wait for them.
 
-To let Administrators sign in, train and publish, add the [sign-in settings](#sign-in-of-the-administrators)
-and [`GITHUB_TOKEN`](#publish-a-model-version). No
+To let Administrators sign in, train and publish, add the
+[sign-in settings](#sign-in-of-the-administrators) and [`GITHUB_TOKEN`](#publish-a-model-version). No
 training runs on Render, only on GitHub Actions: in a container limited to 512 MB, even the Classic Model's ran out of memory
 and stopped the whole app (issue #12).
 

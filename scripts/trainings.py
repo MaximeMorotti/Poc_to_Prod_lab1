@@ -12,11 +12,10 @@ from pydantic import BaseModel
 import github
 import registry as registries
 from paths import MODEL_NAMES
-from published import NO_REGISTRY
-from registry import RegistryError
+from registry import NO_REGISTRY
 
 WORKFLOW, BRANCH = "train.yml", "main"
-SHOWN = 5
+MAX_LISTED = 5
 
 
 class TrainingError(Exception):
@@ -33,22 +32,27 @@ class Training(BaseModel):
 def start(keys: list[str]) -> None:
     """Ask GitHub for one training of these models. It takes a few seconds to appear in recent()."""
     models = " ".join(key for key in MODEL_NAMES if key in keys)  # as the workflow's choices are written
+    repository, token = _repository(), registries.token()
+    if not token:
+        raise TrainingError("Le réglage GITHUB_TOKEN manque : aucun entraînement ne peut être lancé")
     try:
-        registries.require_token()
-        github.start_workflow(_repository(), WORKFLOW, BRANCH, {"models": models}, registries.token())
-    except RegistryError as error:
-        raise TrainingError(str(error)) from error
-    except github.GitHubError as error:
+        github.start_workflow(repository, WORKFLOW, BRANCH, {"models": models}, token)
+    except github.Refused as error:
         raise TrainingError(
             f"GitHub n'a pas lancé l'entraînement ({error}). Vérifiez que GITHUB_TOKEN a la permission Actions "
             f"(lecture et écriture) et que {WORKFLOW} est sur la branche {BRANCH}"
+        ) from error
+    except github.GitHubError as error:  # it may have received the request
+        raise TrainingError(
+            f"GitHub n'a pas confirmé le lancement ({error}). Regardez dans une minute si l'entraînement est dans "
+            "la liste avant de le relancer"
         ) from error
 
 
 def recent() -> list[Training]:
     """The last trainings, whoever or whatever started them, the most recent first."""
     try:
-        runs = github.workflow_runs(_repository(), WORKFLOW, SHOWN, registries.token())
+        runs = github.workflow_runs(_repository(), WORKFLOW, MAX_LISTED, registries.token())
     except github.GitHubError as error:
         raise TrainingError(f"Les entraînements sont illisibles sur GitHub ({error})") from error
     return [

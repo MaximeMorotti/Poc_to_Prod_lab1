@@ -16,7 +16,11 @@ class GitHubError(Exception):
     """GitHub is unreachable or refused the request."""
 
 
-class Conflict(GitHubError):
+class Refused(GitHubError):
+    """GitHub answered that it does not accept the request (4xx): it did nothing."""
+
+
+class Conflict(Refused):
     """The file changed since it was read."""
 
 
@@ -61,7 +65,8 @@ def _call(method: str, url: str, token: str | None, *, timeout: float = TIMEOUT,
         answer.raise_for_status()
         return answer.json() if answer.content else {}
     except requests.HTTPError as error:
-        raise GitHubError(f"HTTP {error.response.status_code}") from error
+        status = error.response.status_code
+        raise (Refused if status < 500 else GitHubError)(f"HTTP {status}") from error
     except requests.RequestException as error:
         raise GitHubError(type(error).__name__) from error
 
@@ -122,6 +127,10 @@ def download(repository: str, release: str, name: str, sha256: str, size: int, t
         raise GitHubError(f"{name}: {type(error).__name__}") from error
     finally:
         partial.unlink(missing_ok=True)
+
+
+def release_url(repository: str, tag: str) -> str:
+    return f"{WEB_URL}/{repository}/releases/tag/{tag}"
 
 
 def create_release(repository: str, tag: str, description: str, files: list[Path], token: str) -> None:

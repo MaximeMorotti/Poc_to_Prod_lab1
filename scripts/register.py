@@ -25,11 +25,15 @@ import registry as registries
 from evaluation import PRECISION_TARGETS
 from light_bert import MAX_SCORE_DRIFT
 from paths import MODEL_FILES, MODEL_NAMES, fingerprint
-from registry import ChangeRefused, ModelVersion, StoredFile
+from registry import ModelVersion, StoredFile
 from report import read_report, report_file
 
 # About 1.5 times the present files: beyond, measure the RAM of the app again (512 MB on Render).
 MAX_FILE_BYTES = {"classic": 75 * 2**20, "bert": 30 * 2**20}
+
+
+class ModelRefused(Exception):
+    """The trained model cannot become a Candidate."""
 
 
 def describe(key: str) -> ModelVersion:
@@ -59,11 +63,11 @@ def check(version: ModelVersion) -> None:
     """Refuse a model the server could not serve as it was measured."""
     limit = MAX_FILE_BYTES[version.model]
     if version.file.bytes > limit:
-        raise ChangeRefused(f"its file is too big: {version.file.bytes / 2**20:.1f} MB, for {limit / 2**20:.1f} MB at most")
+        raise ModelRefused(f"its file is too big: {version.file.bytes / 2**20:.1f} MB, for {limit / 2**20:.1f} MB at most")
     if version.model == "bert":
         drift = read_report("bert")["training"].get("numpy_drift")
         if drift is None or not drift <= MAX_SCORE_DRIFT:
-            raise ChangeRefused(
+            raise ModelRefused(
                 f"its NumPy scores differ from the torch model's by {'an unknown value' if drift is None else drift}, "
                 f"for {MAX_SCORE_DRIFT} at most"
             )
@@ -80,11 +84,12 @@ def register(key: str, publish: bool = False) -> ModelVersion:
 
     registries.require_token()
     change(registries.fetch())  # on this copy only: refuses before anything is sent
-    metrics = json.dumps(version.model_dump()["metrics"], indent=2)
+    results = json.dumps({"metrics": version.model_dump()["metrics"], "training": read_report(key)["training"]}, indent=2)
+    commit = os.environ.get("GITHUB_SHA")  # in the CI; the release's own tag is only on the default branch
     github.create_release(
         registries.repository(),
         version.id,
-        f"{MODEL_NAMES[key]}, trained on {version.trained_at}.\n\n```json\n{metrics}\n```",
+        f"{MODEL_NAMES[key]}, trained on {version.trained_at}{f' with the code of {commit}' if commit else ''}.\n\n```json\n{results}\n```",
         [MODEL_FILES[key], report_file(key)],
         registries.token(),
     )
@@ -101,7 +106,7 @@ def main() -> None:
     for key in args.models:
         try:
             version = register(key, args.publish)
-        except (registries.RegistryError, ChangeRefused, github.GitHubError) as error:
+        except (registries.RegistryError, registries.ChangeRefused, ModelRefused, github.GitHubError) as error:
             raise SystemExit(f"{MODEL_NAMES[key]}: {error}") from error
         test, target = version.metrics["test"], PRECISION_TARGETS[key]
         print(f"{version.id}: {'published' if args.publish else 'Candidate'}", flush=True)

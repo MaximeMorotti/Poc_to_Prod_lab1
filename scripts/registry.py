@@ -26,6 +26,7 @@ from paths import MODEL_NAMES
 
 DEFAULT_REPOSITORY = "MaximeMorotti/Poc_to_Prod_lab1"
 BRANCH, FILE = "registry", "registry.json"
+NO_REGISTRY = "Ce serveur n'utilise pas de registre : réglez MODEL_REGISTRY"
 MAX_ATTEMPTS = 5  # to write over a registry that others are changing
 
 # Also names a folder and a release: nothing that could lead elsewhere.
@@ -166,7 +167,7 @@ def token() -> str | None:
 
 def require_token() -> None:
     if not token():
-        raise RegistryError("Le réglage GITHUB_TOKEN manque : le registre ne peut pas être modifié, ni un entraînement lancé")
+        raise RegistryError("Le réglage GITHUB_TOKEN manque : le registre ne peut pas être modifié")
 
 
 def fetch() -> Registry:
