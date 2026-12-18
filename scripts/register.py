@@ -5,6 +5,9 @@ Usage: uv run scripts/register.py classic bert
   needs GITHUB_TOKEN (permission Contents, read and write); `gh auth token` gives one
   --publish  also publish it: only for a project's first versions, before the app is online.
              Afterwards, Administrators publish from the admin page
+
+If it stops after creating the release but before changing the registry, delete the release before
+trying again: gh release delete <version> --cleanup-tag
 """
 
 import argparse

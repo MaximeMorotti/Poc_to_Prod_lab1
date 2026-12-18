@@ -155,7 +155,6 @@ L'API contrôle chaque route admin. Cacher un bouton dans Streamlit n'est pas un
 4. Le Classic Model et le BERT Model léger sont tous deux proposés et téléchargeables. L'Author
    choisit, statistiques à l'appui. Un seul est en mémoire à la fois.
 5. Aucune publication automatique : l'Administrator publie chaque version.
-
 6. Registre : `registry.json`, seul sur la branche `registry`, car le disque de Render est effacé à
    chaque redémarrage. Il contient les Model Versions avec leur empreinte SHA-256 et leurs métriques, et
    la version publiée et la précédente de chaque modèle. La fréquence d'entraînement s'y ajoutera (#19).

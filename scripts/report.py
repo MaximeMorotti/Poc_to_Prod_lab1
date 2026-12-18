@@ -1,7 +1,7 @@
 """The report of a trained model: its results, saved next to it so that showing them loads no model.
 
-Training writes it. A model downloaded or trained before reports existed has none: download.py
-measures it, or this command does.
+Training writes it, and download.py downloads it with the model. For a model trained before reports
+existed, this command does.
 
 Usage: uv run scripts/report.py classic bert
 """

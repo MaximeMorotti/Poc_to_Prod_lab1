@@ -120,7 +120,8 @@ Model Version's files (model and report) are in the GitHub release named after i
 - **Two changes at once:** GitHub refuses a write based on an outdated registry; the app then applies its
   change to the new one.
 - **GitHub unavailable:** the app keeps serving the last known versions; only publishing is refused. It
-  reads the registry again at start and every 5 minutes.
+  reads the registry again at start and every 5 minutes, and repairs its files then. If it restarts on
+  Render while GitHub is down, the last known versions are those of the image, built at the last deployment.
 
 Training on your machine creates no Model Version by itself. To make a Candidate of the models in
 `models/` (it creates a public release):
@@ -133,7 +134,7 @@ To start a registry in another repository, create the branch once, with no other
 workflow, then register the first versions with `--publish`:
 
 ```sh
-blob=$(echo '{}' | git hash-object -w --stdin)
+blob=$(echo '{"versions": {}, "models": {}}' | git hash-object -w --stdin)
 tree=$(printf '100644 blob %s\tregistry.json\n' "$blob" | git mktree)
 git push origin "$(git commit-tree "$tree" -m 'Empty registry'):refs/heads/registry"
 ```

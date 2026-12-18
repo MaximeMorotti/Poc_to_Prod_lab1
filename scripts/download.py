@@ -7,7 +7,8 @@ With the setting MODEL_REGISTRY, the app does not read models/ but follows the r
 then prepares what it would download at its first start (the Docker image does this at build time, so
 that the app can start without GitHub).
 
-Each file is checked against the fingerprint recorded in the registry.
+Each file is checked against the fingerprint recorded in the registry. Every Published Version is
+downloaded to models/versions/; the models named say which ones must be there at the end.
 """
 
 import argparse
@@ -17,7 +18,7 @@ import shutil
 import paths
 import registry as registries
 from paths import MODEL_FILES, MODEL_NAMES
-from published import PublishedModels
+from published import PublishedModels, model_path, report_path
 from report import report_file
 
 
@@ -41,9 +42,9 @@ def main() -> None:
         if not app_follows_registry:
             paths.MODELS_DIR.mkdir(exist_ok=True)
             staging = MODEL_FILES[key].with_name(MODEL_FILES[key].name + ".part")
-            shutil.copyfile(published.file_of(key).path, staging)
+            shutil.copyfile(model_path(version), staging)
             staging.replace(MODEL_FILES[key])  # a running app never sees half a file
-            shutil.copyfile(published.report_path_of(key), report_file(key))  # after the model: an older report is ignored
+            shutil.copyfile(report_path(version), report_file(key))  # after the model: an older report is ignored
         print(f"{version.id}: ready", flush=True)
 
 

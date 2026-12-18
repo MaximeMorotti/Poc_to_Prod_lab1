@@ -203,6 +203,33 @@ def test_a_file_altered_on_the_server_is_never_opened(admin, opened):
     assert ask(admin, "bert").status_code == 200
 
 
+@pytest.mark.parametrize("altered", ["classic_model.joblib", "report.json"])
+def test_a_file_altered_on_the_server_is_neither_shown_nor_sent_then_repaired(admin, altered):
+    ask(admin, "bert")
+    file = paths.VERSIONS_DIR / V1 / altered
+    file.write_bytes(file.read_bytes()[:-1])
+    if altered == "report.json":
+        assert admin.get("/api/models").json()["classic"]["precision"] is None
+        assert admin.get("/api/stats/classic").status_code == 404
+    else:
+        assert admin.get("/api/models/classic/download").status_code == 503
+    api.published.sync(thorough=True)  # what the app does every 5 minutes
+    assert_served(admin, V1)
+    assert admin.get("/api/models/classic/download").status_code == 200
+
+
+def test_a_version_repaired_in_github_ends_up_served(in_github, admin):
+    good = in_github.releases[V2]["classic_model.joblib"]
+    in_github.releases[V2]["classic_model.joblib"] = good + b"?"
+    assert publish(admin, V2).status_code == 502
+    registries.update(lambda registry: registries.publish(registry, V2, False), "from elsewhere")
+    assert "empreinte" in admin.get("/api/admin/registry").json()["models"]["classic"]["problem"]
+    in_github.releases[V2]["classic_model.joblib"] = good
+    api.published.sync(thorough=True)
+    assert admin.get("/api/admin/registry").json()["models"]["classic"]["problem"] is None
+    assert_served(admin, V2)
+
+
 def test_a_version_that_does_not_load_is_not_published(in_github, admin):
     in_github.releases[V2]["classic_model.joblib"] = content = b"not a model"
     registry = registry_of(in_github)
@@ -248,8 +275,20 @@ def test_github_failing_in_the_middle_of_a_publication_leaves_the_version_in_ser
     assert_served(admin, V1)
 
 
-def test_an_unreadable_registry_leaves_the_versions_in_service(in_github, admin):
-    in_github.registry = b'{"versions": []}'
+def test_an_outdated_answer_of_github_does_not_undo_a_publication(in_github, admin, later):
+    before = in_github.registry
+    publish(admin, V2)
+    in_github.registry = before
+    assert admin.get("/api/admin/registry").json()["models"]["classic"]["published"]["id"] == V2
+    assert_served(admin, V2)
+    later(120)  # it is no longer a late answer: somebody put the old registry back
+    admin.get("/api/admin/registry")
+    assert_served(admin, V1)
+
+
+@pytest.mark.parametrize("content", [b'{"versions": []}', b"{}", b""])
+def test_an_unreadable_registry_leaves_the_versions_in_service(in_github, admin, content):
+    in_github.registry = content
     assert admin.get("/api/admin/registry").json()["problem"]
     assert_served(admin, V1)
 
@@ -333,7 +372,7 @@ def test_the_download_follows_the_publication(in_github, admin):
 
 
 def test_a_model_that_is_not_on_the_server_cannot_be_downloaded(client):
-    assert client.get("/api/models/classic/download").status_code == 404
+    assert client.get("/api/models/classic/download").status_code == 503
 
 
 def test_downloads_are_limited_per_visitor(in_github, client):

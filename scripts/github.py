@@ -1,4 +1,4 @@
-"""The API's calls to GitHub. Tests replace WEB_URL and API_URL with a fake GitHub."""
+"""The calls to GitHub. Tests replace WEB_URL and API_URL with a fake GitHub."""
 
 import base64
 import hashlib

@@ -14,9 +14,10 @@ Settings, environment variables read again at every call:
 import os
 import time
 from collections.abc import Callable
+from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
 import github
 from evaluation import PRECISION_TARGETS
@@ -60,12 +61,18 @@ class SplitMetrics(_Entry):
     recall: float | None
 
 
+def _with_offset(moment: str) -> str:
+    if datetime.fromisoformat(moment).tzinfo is None:
+        raise ValueError("a date needs its UTC offset")  # dates with and without one cannot be compared
+    return moment
+
+
 class ModelVersion(_Entry):
     """One training's immutable result. Its files are in the GitHub release named after its id."""
 
     id: VersionId
     model: Literal["classic", "bert"]
-    trained_at: str
+    trained_at: Annotated[str, AfterValidator(_with_offset)]
     threshold: float
     metrics: dict[Literal["validation", "test"], SplitMetrics]
     file: StoredFile
@@ -83,14 +90,23 @@ class Publication(_Entry):
 
 
 class Registry(_Entry):
-    versions: dict[VersionId, ModelVersion] = {}
-    models: dict[Literal["classic", "bert"], Publication] = {}
+    versions: dict[VersionId, ModelVersion]
+    models: dict[Literal["classic", "bert"], Publication]
+    changes: int = 0  # how many times update() wrote it: tells an outdated registry from the last one
 
     def publication(self, key: str) -> Publication:
         return self.models.get(key) or Publication()
 
     def published(self, key: str) -> ModelVersion | None:
         return self.versions.get(self.publication(key).published)
+
+    def previous(self, key: str) -> ModelVersion | None:
+        return self.versions.get(self.publication(key).previous)
+
+    def candidates(self, key: str) -> list[ModelVersion]:
+        """Every version that can be published: all but the published one, the most recent first."""
+        others = [v for v in self.versions.values() if v.model == key and v.id != self.publication(key).published]
+        return sorted(others, key=lambda v: datetime.fromisoformat(v.trained_at), reverse=True)
 
     def version(self, version_id: str) -> ModelVersion:
         if version_id not in self.versions:
@@ -177,6 +193,7 @@ def update(change: Callable[[Registry], None], message: str) -> Registry:
         time.sleep(0.2 * attempt)
         registry, revision = _fetch()
         change(registry)
+        registry.changes += 1
         content = registry.model_dump_json(indent=2).encode()
         try:
             github.write_file(repository(), BRANCH, FILE, content, revision, message, token())

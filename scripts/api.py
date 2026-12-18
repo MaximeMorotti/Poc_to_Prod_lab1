@@ -23,8 +23,8 @@ from starlette.exceptions import HTTPException
 from auth import admin_router, auth_router
 from evaluation import PRECISION_TARGETS
 from model_store import ModelUnavailable, TooManyWaiting
-from paths import MODEL_NAMES, model_presence
-from published import FIRST_SYNC_SECONDS, PublishedModels, VersionUnusable
+from paths import MODEL_NAMES
+from published import FIRST_SYNC_SECONDS, NO_REGISTRY, PublishedModels, VersionUnusable
 from rate_limit import RateLimit
 from registry import ChangeRefused, ModelVersion, RegistryError, SplitMetrics, UnknownVersion
 from suggestion import MAX_SUGGESTED_TAGS, TrainedModel
@@ -249,8 +249,7 @@ def models() -> dict[ModelKey, ModelSummary]:
 
 
 def model_summary(key: str) -> ModelSummary:
-    status, version = published.presence(key), published.version_of(key)
-    report = published.report_of(key) if status == "present" else None
+    version, status, report = published.served(key)
     results = {}
     if report:
         test = report["metrics"]["test"]
@@ -274,9 +273,9 @@ def model_stats(key: ModelKey) -> dict:
     """The report saved with the model: its metrics on the validation and test splits at its
     Confidence Threshold, precision and Coverage at other thresholds (validation), and its training.
     Loads no model."""
-    if published.presence(key) != "present":
+    _, status, report = published.served(key)
+    if status != "present":
         raise HTTPException(404, str(ModelUnavailable(key)))
-    report = published.report_of(key)
     if report is None:
         raise HTTPException(404, f"Pas de rapport pour le {MODEL_NAMES[key]} : `uv run scripts/report.py {key}` le crée")
     return report
@@ -285,16 +284,17 @@ def model_stats(key: ModelKey) -> dict:
 @app.get(
     "/api/models/{key}/download",
     response_class=FileResponse,
-    responses={404: {"model": ApiError}, 429: {"model": ApiError}},
+    responses={429: {"model": ApiError}, 503: {"model": ApiError}},
     dependencies=[Depends(RateLimit(per_minute=5))],
     tags=["models"],
 )
 def download_model(key: ModelKey) -> FileResponse:
     """The file of the model's Published Version, to use it on another machine with this project's code."""
-    file, version = published.file_of(key), published.version_of(key)
-    if file is None or model_presence(file.path) != "present":
-        raise HTTPException(404, str(ModelUnavailable(key)))
-    return FileResponse(file.path, filename=f"{version.id}{file.path.suffix}" if version else file.path.name)
+    try:
+        path, name = published.to_download(key)
+    except ModelUnavailable as error:
+        raise HTTPException(503, str(error)) from error
+    return FileResponse(path, filename=name)
 
 
 # ---------------------------------------------------------------- admin routes
@@ -315,24 +315,23 @@ def version_summary(version: ModelVersion | None) -> VersionSummary | None:
 def registry_state() -> RegistryState:
     registry = published.registry
     if registry is None:
-        raise HTTPException(503, published.registry_problem or "Ce serveur n'utilise pas de registre : réglez MODEL_REGISTRY")
+        raise HTTPException(503, published.registry_problem or NO_REGISTRY)
     models = {}
     for key in MODEL_NAMES:
-        publication, serving = registry.publication(key), published.version_of(key)
-        candidates = [v for v in registry.versions.values() if v.model == key and v.id != publication.published]
+        serving = published.version_of(key)
         models[key] = ModelVersions(
             name=MODEL_NAMES[key],
             precision_target=PRECISION_TARGETS[key],
             published=version_summary(registry.published(key)),
-            previous=version_summary(registry.versions.get(publication.previous)),
-            candidates=[version_summary(v) for v in sorted(candidates, key=lambda v: v.trained_at, reverse=True)],
+            previous=version_summary(registry.previous(key)),
+            candidates=[version_summary(v) for v in registry.candidates(key)],
             serving=serving.id if serving else None,
             problem=published.version_problems.get(key),
         )
     return RegistryState(problem=published.registry_problem, models=models)
 
 
-def changed(change, *args) -> RegistryState:
+def apply_change(change, *args) -> RegistryState:
     """Make the change and answer with the new state, or with the HTTP error that says why not."""
     try:
         change(*args)
@@ -361,13 +360,13 @@ def read_registry() -> RegistryState:
 def publish(request: PublishRequest) -> RegistryState:
     """Make a Candidate the Published Version of its model. Authors get it at once. A version below
     its Precision Target is refused without `confirm_below_target`."""
-    return changed(published.publish, request.version, request.confirm_below_target)
+    return apply_change(published.publish, request.version, request.confirm_below_target)
 
 
 @admin_router.post("/rollback", responses=CHANGE_ERRORS)
 def rollback(request: RollbackRequest) -> RegistryState:
     """Publish the previous version of a model again."""
-    return changed(published.roll_back, request.version)
+    return apply_change(published.roll_back, request.version)
 
 
 app.include_router(auth_router)

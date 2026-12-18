@@ -90,6 +90,8 @@ def model_versions(key: str, model: dict) -> None:
         publish_form(key, model)
         if model["previous"]:
             previous = model["previous"]["id"]
+            if model["previous"]["below_target"]:
+                st.caption("⚠️ La version précédente est sous le Precision Target.")
             if st.button(f"Revenir à la version précédente ({previous})", key=f"rollback_{key}"):
                 change(api.roll_back, previous, done=f"Retour à la version {previous}.")
 

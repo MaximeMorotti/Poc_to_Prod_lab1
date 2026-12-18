@@ -25,7 +25,7 @@ class FakeGitHub:
         self.down = False
         self._codes: set[str] = set()
         self._tokens: dict[str, str] = {}
-        self.registry = b"{}"
+        self.registry = b'{"versions": {}, "models": {}}'
         self.commits: list[str] = []
         self.releases: dict[str, dict[str, bytes]] = {}
         self.before_write: Callable[[], None] | None = None
