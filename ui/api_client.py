@@ -1,15 +1,21 @@
 """The web app's only way to the models: HTTP calls to the FastAPI API (scripts/api.py).
 
 The API's address comes from the TAG_API_URL environment variable (default http://127.0.0.1:8000),
-so the web app can run on another machine than the API.
+so the web app can run on another machine than the API. TAG_PUBLIC_API_URL is the address the
+visitor's browser uses for the same API (empty behind the proxy: the web app's own site).
 """
 
 import os
 
 import requests
+import streamlit as st
 
 API_URL = os.environ.get("TAG_API_URL", "http://127.0.0.1:8000").rstrip("/")
+PUBLIC_API_URL = os.environ.get("TAG_PUBLIC_API_URL", API_URL)
+SESSION_COOKIE = "tag_session"  # auth.SESSION_COOKIE: set by the API, read here because the browser shares it
 MODEL_KEYS = ("classic", "bert")
+
+NO_MODEL = "Aucun modèle présent. Téléchargez-les avec `uv run scripts/download.py classic bert`."
 
 
 class ApiError(Exception):
@@ -17,8 +23,11 @@ class ApiError(Exception):
 
 
 def _call(method: str, path: str, *, timeout: float, **kwargs) -> requests.Response:
+    # The proxy told the web app who the visitor is; without it the API would count every visitor as one.
+    visitor = st.context.headers.get("X-Client-IP")
+    headers = {"X-Client-IP": visitor} if visitor else {}
     try:
-        return requests.request(method, API_URL + path, timeout=timeout, **kwargs)
+        return requests.request(method, API_URL + path, timeout=timeout, headers=headers, **kwargs)
     except requests.ConnectionError:
         raise ApiError(f"L'API ne répond pas sur {API_URL} : lancez-la avec `uv run scripts/api.py`.") from None
     except requests.Timeout:
@@ -35,20 +44,18 @@ def _json(response: requests.Response):
     return body
 
 
-def status() -> dict:
-    """Each model's job: status, action, progress, step, log, and model ('present', 'incomplete', 'absent')."""
-    return _json(_call("GET", "/api/status", timeout=5))
-
-
-def start(action: str, key: str) -> dict:
-    """Start a training ('train') or a download ('download'): {'ok': bool, 'message': str}."""
-    return _json(_call("POST", f"/api/{action}/{key}", timeout=30))
+def admin_login() -> str | None:
+    """The GitHub account of the signed-in Administrator; None if the visitor is not signed in.
+    Raises ApiError if the account was removed from the allowlist or the sign-in is not configured."""
+    cookie = st.context.cookies.get(SESSION_COOKIE)
+    response = _call("GET", "/api/admin/session", timeout=5, cookies={SESSION_COOKIE: cookie} if cookie else None)
+    return None if response.status_code == 401 else _json(response)["login"]
 
 
 def present_models() -> list[str]:
     """The keys of the models present on the API's side, in display order."""
-    jobs = status()
-    return [key for key in MODEL_KEYS if jobs[key]["model"] == "present"]
+    models = _json(_call("GET", "/api/models", timeout=5))
+    return [key for key in MODEL_KEYS if models[key] == "present"]
 
 
 def stats(key: str) -> dict | None:

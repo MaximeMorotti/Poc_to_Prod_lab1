@@ -11,7 +11,7 @@
 # Render: New > Web Service > this repository, Language "Docker", Dockerfile Path
 # "./launcher/Dockerfile", Docker Build Context Directory ".". Render sets PORT; a reverse proxy
 # (Caddy, launcher/Caddyfile) listens on it and serves the web app on / and the API on /docs,
-# /api/* and /predict. Behind it the API runs on 127.0.0.1:8000 and the web app on 127.0.0.1:8502.
+# /api/* and /predict. Set the sign-in settings there too (README.md). Behind it the API runs on 127.0.0.1:8000 and the web app on 127.0.0.1:8502.
 
 FROM python:3.13-slim
 
@@ -35,11 +35,11 @@ COPY ui/ ui/
 COPY .streamlit/ .streamlit/
 COPY launcher/Caddyfile launcher/
 # The raw dataset scripts/paths.py chooses (DATASET = "new"). If it changes, copy the files it
-# names here and in .dockerignore, or training from the web app fails.
+# names here and in .dockerignore, or the statistics page fails.
 COPY data/stackoverflow_questions.csv data/
 
 ARG MODELS="classic bert"
-RUN .venv/bin/python scripts/jobs.py download ${MODELS}
+RUN .venv/bin/python scripts/download.py ${MODELS}
 
 ENV PATH="/app/.venv/bin:$PATH"
 # NumPy would start one thread per core of the host, not of the container: on a 1-CPU limit they

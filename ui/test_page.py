@@ -41,11 +41,10 @@ def threshold_caption(model: dict) -> str:
 
 
 def keep_present(models: list[dict]) -> list[dict]:
-    """The models that answered; without any, a link to the training page is shown instead."""
+    """The models that answered; without any, how to get them is shown instead."""
     models = [model for model in models if not model["missing"]]
     if not models:
-        st.info("Aucun modèle présent.")
-        st.page_link("train_page.py", label="Entraîner ou télécharger un modèle →")
+        st.info(api.NO_MODEL)
     return models
 
 

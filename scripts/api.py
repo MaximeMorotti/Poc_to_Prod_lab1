@@ -1,28 +1,30 @@
-"""The JSON API (FastAPI): Tag Suggestions of the present models, their trainings and downloads, their
-metrics. It serves no page: the web app is the Streamlit app in ui/, which calls this API.
+"""The JSON API (FastAPI): Tag Suggestions of the present models, their metrics, and the Administrators'
+sign-in (auth.py). It neither trains nor downloads models, and serves no page: the web app is the
+Streamlit app in ui/, which calls this API.
 
 Usage: uv run scripts/api.py   then the API answers on http://127.0.0.1:8000
   (scripts/app.py starts it together with the Streamlit app; the launchers use that)
   /docs  every endpoint, documented and testable (FastAPI / OpenAPI)
-
-Background jobs (training and download) live in jobs.py.
 """
 
 import threading
 from dataclasses import asdict
+from typing import Literal
 
 import numpy as np
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException
 
-import jobs
+from auth import admin_router, auth_router
 from evaluation import COVERAGE_TARGET, PRECISION_TARGETS, evaluate, threshold_curve
 from paths import MODEL_FILES, POSTS_FILE, model_presence
 from predict import MODELS
 from prepare_data import load_split, prepare
+from rate_limit import RateLimit
 from suggestion import MAX_SUGGESTED_TAGS, TrainedModel
 
 HOST, PORT = "127.0.0.1", 8000
@@ -35,9 +37,9 @@ _load_lock = threading.Lock()
 
 
 def loaded_model(key: str) -> TrainedModel | None:
-    """The saved model, reloaded when a training or a download saved a new one.
+    """The saved model, reloaded when a training or a download (from the command line) saved a new one.
 
-    While a job is replacing the model files they can be briefly missing or incomplete: the
+    While a script is replacing the model files they can be briefly missing or incomplete: the
     previously loaded model keeps answering until the new one loads. Without a previous one, an
     incomplete model (files missing or empty) counts as missing: the other models still answer.
     """
@@ -177,13 +179,11 @@ class BatchModelSuggestions(BaseModel):
     rows: list[list[TagScore]]  # one top 5 per Title, in the request's order
 
 
+ModelKey = Literal["classic", "bert"]
+
+
 class ApiError(BaseModel):
     error: str
-
-
-class JobResponse(BaseModel):
-    ok: bool
-    message: str
 
 
 # ---------------------------------------------------------------- routes
@@ -191,8 +191,10 @@ class JobResponse(BaseModel):
 app = FastAPI(
     title="Stack Overflow Tag Suggestion",
     description="Suggests Stack Overflow Tags for a question Title with every present model (Classic Model "
-    "and BERT Model), and trains or downloads them.",
+    "and BERT Model). Predictions are limited per visitor.",
 )
+app.include_router(auth_router)
+app.include_router(admin_router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -201,12 +203,18 @@ async def invalid_request(request: Request, error: RequestValidationError) -> JS
     return JSONResponse({"error": f"Requête invalide ({details})"}, status_code=400)
 
 
+@app.exception_handler(HTTPException)
+async def refused_request(request: Request, error: HTTPException) -> JSONResponse:
+    return JSONResponse({"error": error.detail}, status_code=error.status_code, headers=error.headers)
+
+
 # Endpoints are plain `def`, not `async def`: FastAPI runs them in a thread pool, so a slow
-# prediction never blocks the progress polling.
+# prediction never blocks the other requests.
 @app.post(
     "/predict",
     response_model=list[ModelSuggestions],
-    responses={400: {"model": ApiError}, 500: {"model": ApiError}},
+    responses={400: {"model": ApiError}, 429: {"model": ApiError}, 500: {"model": ApiError}},
+    dependencies=[Depends(RateLimit(per_minute=30))],
     tags=["prediction"],
 )
 def predict(request: PredictRequest):
@@ -228,7 +236,8 @@ def predict(request: PredictRequest):
 @app.post(
     "/predict/batch",
     response_model=list[BatchModelSuggestions],
-    responses={400: {"model": ApiError}, 500: {"model": ApiError}},
+    responses={400: {"model": ApiError}, 429: {"model": ApiError}, 500: {"model": ApiError}},
+    dependencies=[Depends(RateLimit(per_minute=5))],
     tags=["prediction"],
 )
 def predict_batch(request: BatchPredictRequest):
@@ -243,28 +252,14 @@ def predict_batch(request: BatchPredictRequest):
         return JSONResponse({"error": f"Erreur pendant la prédiction : {error}"}, status_code=500)
 
 
-@app.post("/api/train/{key}", response_model=JobResponse, tags=["models"])
-def train(key: jobs.ModelKey):
-    """Start training a model in the background; follow it with /api/status."""
-    ok, message = jobs.start(key, "train")
-    return {"ok": ok, "message": message}
-
-
-@app.post("/api/download/{key}", response_model=JobResponse, tags=["models"])
-def download(key: jobs.ModelKey):
-    """Download a trained model from the GitHub release in the background; follow it with /api/status."""
-    ok, message = jobs.start(key, "download")
-    return {"ok": ok, "message": message}
-
-
-@app.get("/api/status", tags=["models"])
-def status() -> dict:
-    """Status, progress and last log lines of each model's training or download."""
-    return jobs.snapshot()
+@app.get("/api/models", tags=["models"])
+def models() -> dict[ModelKey, Literal["present", "incomplete", "absent"]]:
+    """Whether each model is on the server. 'incomplete' is an empty file: an interrupted copy."""
+    return {key: model_presence(key) for key in MODELS}
 
 
 @app.get("/api/stats/{key}", responses={404: {"model": ApiError}, 500: {"model": ApiError}}, tags=["models"])
-def model_stats(key: jobs.ModelKey):
+def model_stats(key: ModelKey):
     """A model's metrics on the validation and test splits at its Confidence Threshold, precision and
     Coverage at other thresholds (validation), and what its training recorded."""
     try:
@@ -278,5 +273,5 @@ def model_stats(key: jobs.ModelKey):
 
 if __name__ == "__main__":
     print(f"API on {URL}  (docs: {URL}/docs). Stop with Ctrl+C.")
-    # No access log: the training page polls /api/status every second.
+    # No access log: it would hold the sign-in codes GitHub puts in the callback's URL.
     uvicorn.run(app, host=HOST, port=PORT, access_log=False)

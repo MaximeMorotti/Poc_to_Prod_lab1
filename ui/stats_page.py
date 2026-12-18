@@ -99,7 +99,7 @@ def training_info(report: dict | None) -> None:
         best = f" Meilleure epoch enregistrée : **{report['best_epoch']}**." if report and report.get("best_epoch") else ""
         st.caption(
             "Pas d'historique d'entraînement : modèle téléchargé depuis la release GitHub (ou entraîné avec une "
-            "version antérieure de l'app). Entraînez-le ici pour voir sa durée et ses réglages." + best
+            "version antérieure de l'app). Entraînez-le sur votre machine pour voir sa durée et ses réglages." + best
         )
         return
     rows = {
@@ -185,7 +185,6 @@ def show_model(key: str) -> None:
             return
         if s is None:
             st.info("Pas encore entraîné ni téléchargé.")
-            st.page_link("train_page.py", label="L'entraîner ou le télécharger →")
             return
         kpis(s)
         metrics_table(s)
@@ -196,7 +195,7 @@ def show_model(key: str) -> None:
 
 st.title("Statistiques des modèles")
 st.caption("Les métriques sont mesurées sur les splits validation et test au Confidence Threshold de chaque modèle, "
-           "que le modèle ait été entraîné ici ou téléchargé. L'historique d'entraînement n'existe que pour un modèle "
+           "que le modèle ait été entraîné sur cette machine ou téléchargé. L'historique d'entraînement n'existe que pour un modèle "
            "entraîné avec cette version de l'app.")
 try:
     present = api.present_models()
@@ -204,8 +203,7 @@ except api.ApiError as error:
     st.error(f"**Erreur :** {error}")
 else:
     if not present:
-        st.info("Aucun modèle présent.")
-        st.page_link("train_page.py", label="Entraîner ou télécharger un modèle →")
+        st.info(api.NO_MODEL)
     # One after the other: the API measures one model at a time anyway.
     for key in present:
         show_model(key)

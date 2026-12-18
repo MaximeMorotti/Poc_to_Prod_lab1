@@ -7,7 +7,7 @@ Usage: uv run scripts/app.py [--open] [--host HOST] [--port PORT] [--proxy-port 
   (--proxy-port $PORT also starts Caddy (launcher/Caddyfile) on that port, for every address: it
    serves the web app on / and the API on /docs, /api/*, /predict. The Docker image uses it, so
    the API's documentation is public too)
-  http://127.0.0.1:8501        the web app (Streamlit): training, statistics and test pages
+  http://127.0.0.1:8501        the web app (Streamlit): test, statistics and admin pages
   http://127.0.0.1:8000/docs   the API, documented and testable (FastAPI / OpenAPI)
 
 Stopping this script (Ctrl+C) stops both servers; if one of them stops, the other is stopped too.
@@ -49,17 +49,19 @@ def main() -> int:
     ui_url = f"http://127.0.0.1:{args.port}"  # where this script reaches the web app, whatever --host
 
     urls = [API_URL, ui_url]
-    ui_env = dict(os.environ)
+    # Where the browser finds each server: the API needs it to come back from the GitHub sign-in, the
+    # web app to link to the sign-in and to the API's documentation.
+    env = {**os.environ, "TAG_UI_URL": ui_url, "TAG_PUBLIC_API_URL": API_URL}
     if args.proxy_port:
         proxy_url = f"http://127.0.0.1:{args.proxy_port}"
         urls.append(proxy_url)
-        ui_env["TAG_DOCS_URL"] = "/docs"  # the sidebar link: the API's documentation through the proxy
+        env["TAG_UI_URL"] = env["TAG_PUBLIC_API_URL"] = ""  # both on the proxy's own site
     for url in urls:
         if answers(url):
             print(f"{url} est déjà utilisé : l'app tourne peut-être déjà (fermez l'autre fenêtre).")
             return 1
     servers = [
-        subprocess.Popen([sys.executable, str(ROOT / "scripts" / "api.py")], cwd=ROOT),
+        subprocess.Popen([sys.executable, str(ROOT / "scripts" / "api.py")], cwd=ROOT, env=env),
         subprocess.Popen(
             [
                 sys.executable, "-m", "streamlit", "run", str(ROOT / "ui" / "app.py"),
@@ -69,7 +71,7 @@ def main() -> int:
                 "--browser.gatherUsageStats", "false",
             ],
             cwd=ROOT,
-            env=ui_env,
+            env=env,
         ),
     ]
     if args.proxy_port:
@@ -82,7 +84,7 @@ def main() -> int:
         )
     try:
         deadline = time.monotonic() + 120
-        checks = [f"{API_URL}/api/status", f"{ui_url}/_stcore/health"]
+        checks = [f"{API_URL}/api/models", f"{ui_url}/_stcore/health"]
         if args.proxy_port:
             checks.append(f"{proxy_url}/docs")
         while not all(answers(url) for url in checks):

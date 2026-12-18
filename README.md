@@ -14,10 +14,11 @@ on Titles), which suggests Tags for more Posts with a lower target, 75%. Terms a
 
 The launcher installs [uv](https://docs.astral.sh/uv/) if it is missing, installs Python and the
 dependencies on the first run (a few minutes), starts the app and opens
-<http://127.0.0.1:8501> in your browser. Close the window (or `Ctrl+C`) to stop the app.
+<http://127.0.0.1:8501> in your browser. Close the window (or `Ctrl+C`) to stop the app. The first
+time, [get the models](#get-or-train-the-models) too.
 
-The app is two servers: a **FastAPI** JSON API on <http://127.0.0.1:8000> (it loads the models,
-runs trainings and downloads) and a **Streamlit** web app on <http://127.0.0.1:8501> that only
+The app is two servers: a **FastAPI** JSON API on <http://127.0.0.1:8000> (it loads the models
+and signs the Administrators in) and a **Streamlit** web app on <http://127.0.0.1:8501> that only
 calls that API. Without the launcher, from the repository root: `uv run scripts/app.py` starts
 both (add `--open` to open the browser). They can also run separately:
 `uv run scripts/api.py` and `uv run streamlit run ui/app.py`; set `TAG_API_URL` to point the
@@ -25,18 +26,7 @@ web app at an API running elsewhere.
 
 ## Use the app
 
-1. **Training page (*1. Entraînement*).** On each model's card, click **Télécharger le modèle entraîné**: it
-   downloads the trained model from the
-   [`models-v5` release](https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/tag/models-v5)
-   (Classic about 24 MB, BERT about 20 MB). You can instead click **Lancer l'entraînement** to
-   train it on this machine: about a minute for the Classic Model, about 7 minutes on CPU for the
-   BERT Model, which needs [extra dependencies](#training-the-bert-model). A progress bar and the last log lines show what is happening. Only
-   one download or training runs at a time.
-2. **Statistics page (*2. Statistiques*, or *Voir les statistiques*).** Each present model's Confidence
-   Threshold, precision, Coverage and recall on the validation and test splits, a chart of
-   precision and Coverage at every threshold, and the training history of a model trained here.
-   The first opening computes the metrics (a few seconds).
-3. **Test page (*3. Test des modèles*, or *Tester les modèles*).** Type a Title and see the 5 top-scored
+1. **Test page (*Test des modèles*, the home page).** Type a Title and see the 5 top-scored
    Tags of every present model, side by side. Greyed Tags are below that model's Confidence
    Threshold, so they are not suggested. The first request loads the models: a few seconds.
    A toggle replaces every model's Confidence Threshold with one you choose (slider from 0 to 1).
@@ -44,22 +34,65 @@ web app at an API running elsewhere.
    up to 10 000 rows): it shows each model's top 5 Tags for the first 5 questions and downloads
    the whole result as a CSV (`<model>_suggested_tags`, `<model>_tag_1..5`, `<model>_score_1..5`).
    API side: `threshold` is optional on `POST /predict`, and `POST /predict/batch` takes `titles`.
+2. **Statistics page (*Statistiques*).** Each present model's Confidence Threshold, precision,
+   Coverage and recall on the validation and test splits, a chart of precision and Coverage at every
+   threshold, and the training history of a model trained here. The first opening computes the
+   metrics (a few seconds).
+3. **Admin page (*Administration*).** Administrators [sign in with GitHub](#sign-in-of-the-administrators)
+   there. For now it only shows who is signed in.
 4. **API (<http://127.0.0.1:8000/docs>).** Every endpoint, documented and callable from the
-   browser.
+   browser. One visitor may send 30 `/predict` and 5 `/predict/batch` requests per minute, from the web
+   app or directly; beyond that the API answers 429 and says when to try again.
 
-Each card says whether its model is **présent**, **incomplet** (a file is missing: download it
-again) or **absent**.
+### Get or train the models
 
-### Training the BERT Model
-
-Serving the BERT Model needs neither torch nor transformers; training it does. They are in the
-`train` dependency group, left out of the default install and of the Docker image:
+The app only serves models: it neither trains nor downloads them. From the repository root:
 
 ```sh
+uv run scripts/download.py classic bert         # the trained models, from the models-v5 release
+```
+
+To train them yourself instead (a running app loads the new model by itself):
+
+```sh
+uv run scripts/prepare_data.py                  # once: the split both models use
+uv run scripts/train_classic.py                 # about a minute
 uv run --group train scripts/train_bert.py      # CPU only, about 7 minutes
 ```
 
-To train it from the training page, start the launcher with `--group train`.
+Serving the BERT Model needs neither torch nor transformers; training it does. They are in the
+`train` dependency group, left out of the default install and of the Docker image.
+
+### Sign-in of the Administrators
+
+Administrators sign in with their GitHub account. The API checks every `/api/admin/*` request
+itself: a signed cookie, valid for one hour, and an allowlist read again at each request.
+
+1. Create an OAuth app on GitHub (*Settings → Developer settings → OAuth Apps*). Its
+   *Authorization callback URL* is `https://<your-service>.onrender.com/api/auth/callback`, or
+   `http://127.0.0.1:8000/api/auth/callback` to sign in locally (an OAuth app has one callback: create
+   one app for each).
+2. Set these environment variables (on Render: *Environment*), never in the repository:
+
+| Variable | Value |
+| --- | --- |
+| `GITHUB_CLIENT_ID` | The OAuth app's client ID |
+| `GITHUB_CLIENT_SECRET` | Its client secret |
+| `SESSION_SECRET` | At least 32 random characters: `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `ADMIN_ALLOWLIST` | The accepted GitHub accounts, separated by commas: `MaximeMorotti` |
+
+If one is missing, nobody can sign in, the admin routes stay closed and the rest of the app works.
+Removing an account from the allowlist ends its access at its next request; changing
+`SESSION_SECRET` signs everybody out.
+
+## Tests
+
+```sh
+uv run pytest
+```
+
+They call the API over HTTP, with a fake GitHub (`tests/fake_github.py`) and no model. GitHub Actions
+runs them at every push (`.github/workflows/tests.yml`).
 
 ## Deploy with Docker (Render)
 
@@ -100,13 +133,13 @@ the image (1.34 GB on disk) limited to 512 MB, both models loaded:
 The image sets `OPENBLAS_NUM_THREADS=1`: otherwise NumPy starts one thread per core of the host,
 and `/predict` takes 396 ms on 1 CPU. On the free plan, keep batches small.
 
-**Do not start a training on the free plan**, not even the Classic Model's: in a container limited
-to 512 MB it ran out of memory and stopped the whole app (issue #12). Train locally instead.
+To let Administrators sign in, add the [sign-in settings](#sign-in-of-the-administrators). Nobody can
+start a training online: in a container limited to 512 MB, even the Classic Model's ran out of memory
+and stopped the whole app (issue #12).
 
 If the service has a `MODELS` environment variable (Render passes it to the build as a build
 argument), delete it to deploy both models; `MODELS=classic` deploys the Classic Model only.
-Render's disk is wiped at each restart, so a model trained or downloaded there is lost; the ones
-baked into the image stay.
+Render's disk is wiped at each restart: only the models baked into the image stay.
 
 ## Results
 
@@ -231,9 +264,11 @@ the old dataset's test split. It remains in the Git history and the `models-v4` 
 | `launcher/launcher.bat`, `launcher/launcher.sh` | Start the app and open the browser |
 | `launcher/Dockerfile` | The app in one Docker image, models included (Render deployment) |
 | `scripts/app.py` | Starts the API and the web app together |
-| `scripts/api.py` | The JSON API (FastAPI); `scripts/jobs.py` runs its trainings and downloads |
+| `scripts/api.py` | The JSON API (FastAPI); `scripts/auth.py` holds the sign-in and the guard of the admin routes, `scripts/rate_limit.py` the limit on predictions |
+| `scripts/download.py` | Downloads the trained models from the release |
 | `scripts/` | Data preparation, both models' training, evaluation, and the paths they share (`paths.py`) |
 | `scripts/light_bert.py` | The BERT Model's inference in NumPy: tokenizer, encoder and file format |
 | `ui/` | The web app (Streamlit): one file per page, `api_client.py` for its calls to the API |
+| `tests/` | The automatic tests, through the HTTP API |
 | `data/stackoverflow_posts.csv`, `data/stackoverflow_questions.csv` | The old and new raw datasets; `scripts/paths.py` chooses which one is used (today the new one) and the prepared split is written next to them |
 | `models/` | The downloaded or trained models (git-ignored) |

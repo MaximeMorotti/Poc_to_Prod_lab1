@@ -3,14 +3,24 @@
 # Streamlit. So https://<host>/docs is the API's documentation and https://<host>/ the web app.
 {
 	admin off
+	# Who the visitor is, for the API's rate limit. Render's own proxy has a private address; behind
+	# Cloudflare, it passes the visitor's address in CF-Connecting-IP, which a visitor cannot choose.
+	servers {
+		trusted_proxies static private_ranges
+		client_ip_headers CF-Connecting-IP X-Forwarded-For
+	}
 }
 
 :{$PORT} {
 	@api path /api/* /predict /predict/* /docs /docs/* /redoc /openapi.json
 	handle @api {
-		reverse_proxy 127.0.0.1:8000
+		reverse_proxy 127.0.0.1:8000 {
+			header_up X-Client-IP {client_ip}
+		}
 	}
 	handle {
-		reverse_proxy 127.0.0.1:{$UI_PORT}
+		reverse_proxy 127.0.0.1:{$UI_PORT} {
+			header_up X-Client-IP {client_ip}
+		}
 	}
 }
