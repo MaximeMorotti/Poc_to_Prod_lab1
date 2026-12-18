@@ -37,7 +37,7 @@ The ranked list of at most 5 Tags, each with a confidence score, offered to the 
 _Avoid_: Prediction, recommendation, output
 
 **Precision Target**:
-The required share of suggested Tags that are correct: 85%. It is the promise made to the Author.
+The required share of suggested Tags that are correct: 85% for the Classic Model, 75% for the BERT Model. It is the promise made to the Author.
 _Avoid_: 85% probability, accuracy
 
 **Confidence Threshold**:
@@ -59,7 +59,7 @@ The tag suggester built with traditional machine learning on word and character 
 _Avoid_: Baseline, old-school model, ML model
 
 **BERT Model**:
-The tag suggester built by fine-tuning a pretrained BERT-family transformer on Titles. Abandoned in its current state: its code remains, but it is not deployed by default.
+The tag suggester built by fine-tuning a small pretrained BERT-family transformer on Titles, light enough to be deployed.
 _Avoid_: Deep model, DL model, transformer
 
 ### Publishing

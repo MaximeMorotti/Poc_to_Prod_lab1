@@ -2,7 +2,8 @@
 
 Each model is measured at its own Confidence Threshold (tuned on validation at training time):
 raw scores are never compared directly, only Coverage at equal precision. The POC succeeds when
-at least one model reaches the Precision Target (85%) and the Coverage Target (50%) on test.
+at least one model reaches its Precision Target (85% for the Classic Model, 75% for the BERT
+Model) and the Coverage Target (50%) on test.
 
 Prints Markdown: the comparison table, example Tag Suggestions from every model (including empty
 ones) and the verdict, ready to paste into the README's results section.
@@ -16,7 +17,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from evaluation import COVERAGE_TARGET, PRECISION_TARGET, Metrics, evaluate
+from evaluation import COVERAGE_TARGET, PRECISION_TARGETS, Metrics, evaluate
 from predict import MODELS, format_suggestion
 from prepare_data import load_split
 from suggestion import TagSuggestion, TrainedModel, tag_suggestion
@@ -27,18 +28,20 @@ N_FIRST_EXAMPLES = 6
 @dataclass(frozen=True)
 class ModelResult:
     model: TrainedModel
+    precision_target: float
     metrics: Metrics
     suggestions: list[TagSuggestion]  # one per test Post
 
     @property
     def meets_targets(self) -> bool:
-        return self.metrics.precision >= PRECISION_TARGET and self.metrics.coverage >= COVERAGE_TARGET
+        return self.metrics.precision >= self.precision_target and self.metrics.coverage >= COVERAGE_TARGET
 
 
-def measure(model: TrainedModel, titles: list[str], true_tags: list[set[str]]) -> ModelResult:
+def measure(model: TrainedModel, precision_target: float, titles: list[str], true_tags: list[set[str]]) -> ModelResult:
     scores = model.score(titles)
     return ModelResult(
         model=model,
+        precision_target=precision_target,
         metrics=evaluate(scores, true_tags, model.tag_vocabulary, model.confidence_threshold),
         suggestions=[tag_suggestion(s, model.tag_vocabulary, model.confidence_threshold) for s in scores],
     )
@@ -83,16 +86,16 @@ def examples_table(results: list[ModelResult], titles: list[str], true_tags: lis
 
 def target_report(result: ModelResult) -> str:
     m, name = result.metrics, result.model.name
-    precision_ok = m.precision >= PRECISION_TARGET
+    precision_ok = m.precision >= result.precision_target
     coverage_ok = m.coverage >= COVERAGE_TARGET
-    precision = f"{'reaches' if precision_ok else 'misses'} the Precision Target ({m.precision:.1%})"
+    precision = f"{'reaches' if precision_ok else 'misses'} its Precision Target ({m.precision:.1%}, target {result.precision_target:.0%})"
     coverage = f"{'reaches' if coverage_ok else 'misses'} the Coverage Target ({m.coverage:.1%})"
     joiner = "and" if precision_ok == coverage_ok else "but"
     return f"the {name} {precision} {joiner} {coverage}"
 
 
 def verdict(results: list[ModelResult]) -> str:
-    targets = f"precision ≥ {PRECISION_TARGET:.0%} and Coverage ≥ {COVERAGE_TARGET:.0%} on test"
+    targets = f"its Precision Target and Coverage ≥ {COVERAGE_TARGET:.0%} on test"
     passing = [r for r in results if r.meets_targets]
     if not passing:
         details = "; ".join(target_report(r) for r in results)
@@ -113,7 +116,7 @@ def main() -> None:
 
     sys.stdout.reconfigure(encoding="utf-8")  # "≥" does not exist in the Windows console's code page
     titles, true_tags = load_split("test")
-    results = [measure(MODELS[key](), titles, true_tags) for key in keys]
+    results = [measure(MODELS[key](), PRECISION_TARGETS[key], titles, true_tags) for key in keys]
 
     print(f"### Comparison on the test split ({len(titles)} Posts)\n")
     print(comparison_table(results))

@@ -1,7 +1,7 @@
 [project]
 name = "tag-suggestion-poc"
 version = "0.1.0"
-description = "Stack Overflow Tag Suggestion POC: Classic Model (deployed) and BERT Model (abandoned)"
+description = "Stack Overflow Tag Suggestion: Classic Model and light BERT Model"
 requires-python = "==3.13.*"
 dependencies = [
     "fastapi==0.165.2",
@@ -11,11 +11,14 @@ dependencies = [
     "psutil==7.2.2",
     "requests==2.34.2",
     "scikit-learn==1.9.1",
+    "scipy==1.18.1",
     "streamlit==1.68.0",
-    "torch==2.15.0",
-    "transformers==5.24.1",
     "uvicorn==0.56.0",
 ]
+
+# Only to train the BERT Model: uv run --group train scripts/train_bert.py
+[dependency-groups]
+train = ["torch==2.15.0", "transformers==5.24.1"]
 
 [tool.uv]
 package = false

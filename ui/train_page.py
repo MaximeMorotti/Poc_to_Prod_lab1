@@ -1,4 +1,4 @@
-"""Training page: hardware scan, then one card per model, refreshed every second from the API."""
+"""Training page: one card per model, refreshed every second from the API."""
 
 import streamlit as st
 
@@ -6,8 +6,7 @@ import api_client as api
 
 MODELS = {
     "classic": ("Classic Model", "TF-IDF + SVM linéaire calibré"),
-    "bert": ("BERT Model", "encodeur fine-tuné — abandonné en l'état : trop lourd pour le plan gratuit de Render "
-                           "(environ 530 MB de RAM avec le Classic Model), donc non déployé par défaut"),
+    "bert": ("BERT Model", "encodeur BERT léger (3 couches), fine-tuné et servi avec NumPy seul"),
 }
 STATUS_LABELS = {"running": "En cours", "done": "Terminé", "error": "Erreur"}
 # What is on disk when no job has run since the API started.
@@ -20,11 +19,6 @@ BUTTON_LABELS = {
     "train": {True: "Relancer l'entraînement", False: "Lancer l'entraînement"},
     "download": {True: "Retélécharger le modèle", False: "Télécharger le modèle entraîné"},
 }
-
-
-@st.cache_data(show_spinner="Scan matériel en cours...")
-def hardware() -> dict:
-    return api.scan()
 
 
 def start(action: str, key: str) -> None:
@@ -45,33 +39,6 @@ def ask(action: str, key: str, present: bool) -> None:
         st.session_state[f"confirm_{key}"] = action
     else:
         start(action, key)
-
-
-def show_scan() -> None:
-    with st.container(border=True):
-        st.subheader("Scan matériel")
-        try:
-            h = hardware()
-        except api.ApiError as error:
-            st.error(error)
-            return
-        st.markdown(f":{'green' if h['gpu'] else 'orange'}-badge[{'GPU' if h['gpu'] else 'CPU'} - {h['device']}]")
-        rows = {
-            "Appareil": h["device_name"],
-            "Mémoire": h["memory"],
-            "Variante BERT": h["bert_variant"],
-            "Batch size": h["batch_size"],
-            "Threads CPU": h["cpu_threads"],
-            "Mixed precision": h["mixed_precision"],
-        }
-        columns = st.columns(3)
-        for i, (label, value) in enumerate(rows.items()):
-            columns[i % 3].markdown(f"**{label}** : {value}")
-        if not h["gpu"]:
-            st.caption(
-                "Pas de GPU détecté : le BERT Model s'entraînera sur CPU (beaucoup plus long). "
-                "Le Classic Model est rapide dans tous les cas."
-            )
 
 
 def model_card(key: str, job: dict, any_running: bool) -> None:
@@ -139,5 +106,4 @@ st.caption(
     "Pas le temps d'entraîner ? « Télécharger le modèle entraîné » récupère le modèle publié sur GitHub. "
     "Si le modèle est déjà présent sur cette machine, inutile de le retélécharger, sauf s'il est corrompu."
 )
-show_scan()
 show_jobs()

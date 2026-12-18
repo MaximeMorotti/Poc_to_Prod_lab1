@@ -8,7 +8,7 @@ Usage: uv run scripts/evaluate.py [--model classic|bert]
 
 import argparse
 
-from evaluation import PRECISION_TARGET, evaluate
+from evaluation import PRECISION_TARGETS, evaluate
 from predict import MODELS, add_model_argument, format_suggestion
 from prepare_data import load_split
 from suggestion import tag_suggestion
@@ -28,7 +28,7 @@ def main() -> None:
 
     print(f"{model.name} on the test split ({metrics.n_posts} Posts)")
     print(f"  Confidence Threshold: {model.confidence_threshold:.4f}")
-    print(f"  Precision:            {metrics.precision:.1%}  (target {PRECISION_TARGET:.0%})")
+    print(f"  Precision:            {metrics.precision:.1%}  (target {PRECISION_TARGETS[args.model]:.0%})")
     print(f"  Coverage:             {metrics.coverage:.1%}")
     print(f"  Recall:               {metrics.recall:.1%}")
     print(f"  Suggested Tags:       {metrics.n_suggested_tags}")

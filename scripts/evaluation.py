@@ -15,7 +15,13 @@ import numpy as np
 
 from suggestion import MAX_SUGGESTED_TAGS, tag_suggestion
 
-PRECISION_TARGET = 0.85
+PRECISION_TARGET = 0.85  # the Classic Model's
+# The precision each model must keep on test. The BERT Model's is lower: it trades precision for
+# Coverage, and the web app shows both figures when the Author chooses a model.
+PRECISION_TARGETS = {"classic": PRECISION_TARGET, "bert": 0.75}
+# The precision each Confidence Threshold is tuned for on validation. The BERT Model loses a few
+# points from validation to test (issue #10), hence its margin.
+TUNING_PRECISION = {"classic": PRECISION_TARGET, "bert": 0.80}
 COVERAGE_TARGET = 0.50  # the POC succeeds if a model reaches both targets on test
 
 

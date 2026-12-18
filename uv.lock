@@ -885,11 +885,16 @@ dependencies = [
     { name = "psutil" },
     { name = "requests" },
     { name = "scikit-learn" },
+    { name = "scipy" },
     { name = "streamlit" },
+    { name = "uvicorn" },
+]
+
+[package.dev-dependencies]
+train = [
     { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
     { name = "transformers" },
-    { name = "uvicorn" },
 ]
 
 [package.metadata]
@@ -901,10 +906,15 @@ requires-dist = [
     { name = "psutil", specifier = "==7.2.2" },
     { name = "requests", specifier = "==2.34.2" },
     { name = "scikit-learn", specifier = "==1.9.1" },
+    { name = "scipy", specifier = "==1.18.1" },
     { name = "streamlit", specifier = "==1.68.0" },
+    { name = "uvicorn", specifier = "==0.56.0" },
+]
+
+[package.metadata.requires-dev]
+train = [
     { name = "torch", specifier = "==2.15.0", index = "https://download.pytorch.org/whl/cpu" },
     { name = "transformers", specifier = "==5.24.1" },
-    { name = "uvicorn", specifier = "==0.56.0" },
 ]
 
 [[package]]

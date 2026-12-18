@@ -10,7 +10,6 @@ Background jobs (training and download) live in jobs.py.
 
 import threading
 from dataclasses import asdict
-from functools import cache
 
 import numpy as np
 import uvicorn
@@ -20,8 +19,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 import jobs
-from evaluation import COVERAGE_TARGET, PRECISION_TARGET, evaluate, threshold_curve
-from paths import POSTS_FILE, SAVED_MARKERS, model_presence
+from evaluation import COVERAGE_TARGET, PRECISION_TARGETS, evaluate, threshold_curve
+from paths import MODEL_FILES, POSTS_FILE, model_presence
 from predict import MODELS
 from prepare_data import load_split, prepare
 from suggestion import MAX_SUGGESTED_TAGS, TrainedModel
@@ -47,7 +46,7 @@ def loaded_model(key: str) -> TrainedModel | None:
         if model_presence(key) != "present":
             return previous[1] if previous else None
         try:
-            mtime = SAVED_MARKERS[key].stat().st_mtime
+            mtime = MODEL_FILES[key].stat().st_mtime
         except FileNotFoundError:
             return previous[1] if previous else None
         if previous and previous[0] == mtime:
@@ -122,30 +121,13 @@ def statistics(key: str) -> dict | None:
             "name": model.name,
             "threshold": model.confidence_threshold,
             "tags": len(model.tag_vocabulary),
-            "targets": {"precision": PRECISION_TARGET, "coverage": COVERAGE_TARGET},
+            "targets": {"precision": PRECISION_TARGETS[key], "coverage": COVERAGE_TARGET},
             "metrics": splits,
             "threshold_curve": curve,
             "training": model.training_report,
         }
         _statistics[key] = (model, result)
         return result
-
-
-@cache
-def hardware() -> dict:
-    from hardware_scan import DEDICATED_GPUS, scan_hardware  # imports torch: only when asked
-
-    profile = scan_hardware()
-    return {
-        "device": profile.device,
-        "gpu": profile.device != "cpu",
-        "device_name": profile.device_name,
-        "memory": f"{profile.memory_gib:.1f} GiB {'GPU memory' if profile.device in DEDICATED_GPUS else 'RAM'}",
-        "bert_variant": profile.bert_variant,
-        "batch_size": profile.batch_size,
-        "cpu_threads": profile.cpu_threads,
-        "mixed_precision": profile.mixed_precision or "off",
-    }
 
 
 # ---------------------------------------------------------------- API schemas
@@ -208,8 +190,8 @@ class JobResponse(BaseModel):
 
 app = FastAPI(
     title="Stack Overflow Tag Suggestion",
-    description="Suggests Stack Overflow Tags for a question Title with every present model (the Classic Model by "
-    "default; the BERT Model is abandoned but still supported), and trains or downloads them.",
+    description="Suggests Stack Overflow Tags for a question Title with every present model (Classic Model "
+    "and BERT Model), and trains or downloads them.",
 )
 
 
@@ -292,12 +274,6 @@ def model_stats(key: jobs.ModelKey):
     if result is None:
         return JSONResponse({"error": "Modèle pas encore entraîné ni téléchargé"}, status_code=404)
     return result
-
-
-@app.get("/api/scan", tags=["models"])
-def hardware_scan() -> dict:
-    """The hardware the BERT Model trains on (GPU or CPU) and the settings chosen for it."""
-    return hardware()
 
 
 if __name__ == "__main__":

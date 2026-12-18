@@ -40,11 +40,6 @@ def status() -> dict:
     return _json(_call("GET", "/api/status", timeout=5))
 
 
-def scan() -> dict:
-    """The hardware the BERT Model trains on. The first call imports torch on the API side."""
-    return _json(_call("GET", "/api/scan", timeout=120))
-
-
 def start(action: str, key: str) -> dict:
     """Start a training ('train') or a download ('download'): {'ok': bool, 'message': str}."""
     return _json(_call("POST", f"/api/{action}/{key}", timeout=30))

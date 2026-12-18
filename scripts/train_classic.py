@@ -21,9 +21,11 @@ from sklearn.preprocessing import MultiLabelBinarizer
 from sklearn.svm import LinearSVC
 
 from evaluation import PRECISION_TARGET, tune_confidence_threshold
-from paths import CLASSIC_MODEL_FILE, ROOT
+from paths import MODEL_FILES, ROOT
 from prepare_data import load_split, load_tag_vocabulary
 from suggestion import TrainedModel
+
+CLASSIC_MODEL_FILE = MODEL_FILES["classic"]
 
 # Words may contain and start with symbols used by Tags (c#, c++, .net, asp.net-mvc),
 # but a trailing sentence dot is not part of the word.

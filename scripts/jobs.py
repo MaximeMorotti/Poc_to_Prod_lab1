@@ -1,7 +1,7 @@
 """Background jobs of the web app: train a model, or download the trained one from the release.
 
 Usage: uv run scripts/jobs.py download classic [bert]   downloads the trained models now, without
-  the web app (the Docker image does this at build time, for the Classic Model only by default).
+  the web app (the Docker image does this at build time).
 
 Each model has one job; only one job runs at a time, in a thread. A job records its status, its
 progress (0 to 1), its current step and its last log lines; the training page polls them.
@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Literal
 
 from paths import (
-    MODEL_PATHS, MODELS_DIR, POSTS_FILE, ROOT, SAVED_MARKERS, SCRIPTS_DIR, TAG_VOCABULARY_FILE, model_presence,
+    MODEL_FILES, MODELS_DIR, POSTS_FILE, ROOT, SCRIPTS_DIR, TAG_VOCABULARY_FILE, model_presence,
 )
 
 ModelKey = Literal["classic", "bert"]
@@ -30,11 +30,12 @@ Action = Literal["train", "download"]
 
 TRAIN_SCRIPTS = {"classic": "train_classic.py", "bert": "train_bert.py"}
 # The trained models, published as one zip per model holding models/<file or folder>.
-MODELS_RELEASE = "https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/download/models-v4"
+MODELS_RELEASE = "https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/download/models-v5"
 MAX_LOG_LINES = 200
 
-# train_bert.py prints this line after each group of batches.
-BERT_PROGRESS = re.compile(r"Progress: epoch (\d+)/(\d+), batch (\d+)/(\d+)")
+# train_bert.py prints this after each epoch, and its upper bound of epochs before the first.
+BERT_EPOCH = re.compile(r"Epoch (\d+): ")
+BERT_MAX_EPOCHS = 40
 # The Classic Model prints no per-batch progress: milestones of its output instead.
 CLASSIC_MILESTONES = [("Training the Classic Model", 0.10), ("Confidence Threshold", 0.90), ("Saved", 1.0)]
 
@@ -125,17 +126,15 @@ def _run_script(key: str, script: str) -> int:
             if not line:
                 continue
             progress, step = _progress_from_line(key, line) or (None, None)
-            # Per-batch progress lines would flood the log: they only move the bar.
-            _update(key, progress=progress, step=step, log=None if line.startswith("Progress:") else line)
+            _update(key, progress=progress, step=step, log=line)
     return process.wait()
 
 
 def _progress_from_line(key: str, line: str) -> tuple[float, str] | None:
     if key == "bert":
-        if match := BERT_PROGRESS.search(line):
-            epoch, epochs, batch, batches = map(int, match.groups())
-            progress = ((epoch - 1) * batches + batch) / (epochs * batches)
-            return progress, f"Epoch {epoch}/{epochs} - batch {batch}/{batches}"
+        if match := BERT_EPOCH.match(line):
+            epoch = int(match[1])
+            return epoch / BERT_MAX_EPOCHS, f"Epoch {epoch} ({BERT_MAX_EPOCHS} au maximum)"
         return None
     return next(((progress, line) for marker, progress in CLASSIC_MILESTONES if line.startswith(marker)), None)
 
@@ -144,7 +143,7 @@ def _progress_from_line(key: str, line: str) -> tuple[float, str] | None:
 
 
 def _download(key: str) -> str:
-    target = MODEL_PATHS[key]
+    target = MODEL_FILES[key]
     url = f"{MODELS_RELEASE}/{target.stem}.zip"
     archive = MODELS_DIR / f"{target.stem}.zip.part"
     staging = MODELS_DIR / f"{target.stem}.download"
@@ -155,7 +154,7 @@ def _download(key: str) -> str:
         _update(key, progress=0.96, step="Extraction...", log="Extraction...")
         _replace(_extract(archive, staging, target.name), target)
         # A new modification time, even if the zip kept an old one: the app reloads the model.
-        SAVED_MARKERS[key].touch()
+        target.touch()
     finally:
         archive.unlink(missing_ok=True)
         _remove(staging)

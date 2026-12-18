@@ -127,7 +127,7 @@ def history(report: dict | None) -> None:
         loss = epochs.assign(series="Train loss", value=epochs["train_loss"])[["epoch", "series", "value"]]
         st.altair_chart(line_chart(loss, "epoch", "Epoch", ".4f", percent=False), width="stretch")
     with right:
-        st.caption("Coverage sur validation (précision ≥ 85%)")
+        st.caption("Coverage sur validation, à la précision visée")
         covered = epochs.dropna(subset=["coverage"])
         if covered.empty:
             st.caption("Aucune epoch n'a atteint la précision cible.")
@@ -162,11 +162,11 @@ def threshold_curve(s: dict) -> None:
         return
     st.markdown("#### Précision et Coverage selon le Confidence Threshold (validation)")
     st.caption("Monter le threshold rend les suggestions plus sûres mais moins fréquentes : le threshold choisi est "
-               "le plus bas qui atteint 85% de précision.")
+               "le plus bas qui atteint la précision visée sur validation.")
     points = curve.melt(id_vars="threshold", value_vars=["precision", "coverage"], var_name="series", value_name="value")
     points["series"] = points["series"].map({"precision": "Précision", "coverage": "Coverage"})
     extra = [
-        h_rule(s["targets"]["precision"], "précision cible 85%"),
+        h_rule(s["targets"]["precision"], f"précision cible {s['targets']['precision']:.0%}"),
         h_rule(s["targets"]["coverage"], "Coverage cible 50%"),
         v_rule(s["threshold"], "threshold choisi"),
     ]
@@ -178,8 +178,7 @@ def show_model(key: str) -> None:
     with st.container(border=True):
         st.subheader(NAMES[key])
         try:
-            with st.spinner("Calcul... (le premier calcul charge le modèle et score les splits de validation et de test : jusqu'à 1 à 2 min sur CPU)"
-                            if key == "bert" else "Calcul..."):
+            with st.spinner("Calcul..."):
                 s = api.stats(key)
         except api.ApiError as error:
             st.error(f"**Erreur :** {error}")

@@ -81,7 +81,6 @@ def main() -> int:
             )
         )
     try:
-        # Loading the API imports torch: it can take a while on the first start.
         deadline = time.monotonic() + 120
         checks = [f"{API_URL}/api/status", f"{ui_url}/_stcore/health"]
         if args.proxy_port:

@@ -5,12 +5,8 @@
 #   docker run -p 8501:8501 tag-suggestion          then open http://127.0.0.1:8501
 #
 # The trained models are downloaded from the GitHub release at build time, so the app answers as
-# soon as it starts (Render's disk is wiped at every restart). By default only the Classic Model is
-# deployed: about 320 MB of RAM after a prediction, 450 MB once the training page's hardware scan
-# has imported torch, which fits the 512 MB of Render's free plan.
-# The BERT Model is abandoned in its current state (README, "The BERT Model is abandoned"). MODELS
-# can still add it, for about 530 MB of RAM (a 1 GB+ plan):
-#   docker build --build-arg MODELS="classic bert" ...
+# soon as it starts (Render's disk is wiped at every restart). torch is not installed: the BERT
+# Model runs on NumPy (scripts/light_bert.py).
 #
 # Render: New > Web Service > this repository, Language "Docker", Dockerfile Path
 # "./launcher/Dockerfile", Docker Build Context Directory ".". Render sets PORT; a reverse proxy
@@ -26,7 +22,6 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
     PYTHONUNBUFFERED=1 \
-    HF_HUB_OFFLINE=1 \
     PORT=8501
 
 WORKDIR /app
@@ -43,7 +38,7 @@ COPY launcher/Caddyfile launcher/
 # names here and in .dockerignore, or training from the web app fails.
 COPY data/stackoverflow_questions.csv data/
 
-ARG MODELS="classic"
+ARG MODELS="classic bert"
 RUN .venv/bin/python scripts/jobs.py download ${MODELS}
 
 ENV PATH="/app/.venv/bin:$PATH"

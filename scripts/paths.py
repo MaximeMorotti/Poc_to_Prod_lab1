@@ -1,7 +1,6 @@
 """Where the data and the trained models live, relative to the repository root.
 
-Kept apart from the training scripts so that the web app can find the models without importing
-torch or transformers. Every path is absolute: scripts work from any current directory.
+Every path is absolute: scripts work from any current directory.
 """
 
 from pathlib import Path
@@ -22,28 +21,13 @@ POSTS_FILE = DATA_DIR / "posts.csv"
 TAG_VOCABULARY_FILE = DATA_DIR / "tag_vocabulary.json"
 
 MODELS_DIR = ROOT / "models"
-CLASSIC_MODEL_FILE = MODELS_DIR / "classic_model.joblib"
-BERT_MODEL_DIR = MODELS_DIR / "bert_model"
-BERT_SETTINGS_FILE = BERT_MODEL_DIR / "tag_suggestion.json"  # Confidence Threshold and Tag Vocabulary
-
-# What each model is saved as, by model name: a file or a folder.
-MODEL_PATHS = {"classic": CLASSIC_MODEL_FILE, "bert": BERT_MODEL_DIR}
-# The file written last when each model is saved: its modification time tells a new model apart.
-SAVED_MARKERS = {"classic": CLASSIC_MODEL_FILE, "bert": BERT_SETTINGS_FILE}
-# Every file a saved model needs to load.
-MODEL_FILES = {
-    "classic": [CLASSIC_MODEL_FILE],
-    "bert": [
-        BERT_MODEL_DIR / name
-        for name in ("config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json")
-    ] + [BERT_SETTINGS_FILE],
-}
+# The single file each model is saved as, by model name.
+MODEL_FILES = {"classic": MODELS_DIR / "classic_model.joblib", "bert": MODELS_DIR / "bert_model.npz"}
 
 
 def model_presence(key: str) -> str:
-    """'present' if every file of the saved model exists and is not empty, 'absent' if none does,
-    'incomplete' otherwise (an interrupted copy, a deleted file...)."""
-    found = [path.is_file() and path.stat().st_size > 0 for path in MODEL_FILES[key]]
-    if all(found):
-        return "present"
-    return "incomplete" if any(path.exists() for path in MODEL_FILES[key]) else "absent"
+    """'present', 'incomplete' (an empty file: an interrupted copy) or 'absent'."""
+    path = MODEL_FILES[key]
+    if not path.is_file():
+        return "absent"
+    return "present" if path.stat().st_size > 0 else "incomplete"

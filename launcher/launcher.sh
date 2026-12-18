@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Starts the API (FastAPI) and the web app (Streamlit), and opens the web app in the default browser (macOS / Linux): ./launcher/launcher.sh
-# Extra arguments go to "uv run": ./launcher/launcher.sh --no-sync keeps a CUDA build of torch.
+# Extra arguments go to "uv run".
 set -e
 cd "$(dirname "$0")/.."
 

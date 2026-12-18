@@ -6,15 +6,16 @@ Usage: uv run scripts/predict.py "How do I parse JSON in C#?" [--model classic|b
 import argparse
 from collections.abc import Callable
 
+from light_bert import load_light_bert
+from paths import MODEL_FILES
 from suggestion import TagSuggestion, TrainedModel
 from train_classic import load_classic_model
 
 
 def load_bert_model() -> TrainedModel:
-    # Imported on demand: loading transformers is slow and the Classic Model does not need it.
-    from train_bert import load_bert_model
-
-    return load_bert_model()
+    if not MODEL_FILES["bert"].exists():
+        raise SystemExit("BERT Model not found: run `uv run --group train scripts/train_bert.py` first")
+    return load_light_bert(MODEL_FILES["bert"])
 
 
 # Every trained model, by command-line name. Each loader returns a TrainedModel.
