@@ -42,6 +42,9 @@ ARG MODELS="classic bert"
 RUN .venv/bin/python scripts/jobs.py download ${MODELS}
 
 ENV PATH="/app/.venv/bin:$PATH"
+# NumPy would start one thread per core of the host, not of the container: on a 1-CPU limit they
+# fight for it and /predict takes 396 ms instead of 31 ms.
+ENV OPENBLAS_NUM_THREADS=1
 EXPOSE 8501
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s \
     CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ[\"PORT\"]}/_stcore/health', timeout=4)"
