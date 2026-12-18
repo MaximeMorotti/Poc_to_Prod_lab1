@@ -1,83 +1,50 @@
-"""Download the trained models from the GitHub release into models/.
+"""Download the Published Version of each model, with the report of its results.
 
 Usage: uv run scripts/download.py classic bert
-  (the Docker image does this at build time; a running app then loads the new model by itself)
+  saves them in models/, where the app, predict.py, evaluate.py and compare.py read them
 
-A model is replaced only once the new one is complete. Its results are then measured (report.py):
-the app shows them without loading the model.
+With the setting MODEL_REGISTRY, the app does not read models/ but follows the registry: this command
+then prepares what it would download at its first start (the Docker image does this at build time, so
+that the app can start without GitHub).
+
+Each file is checked against the fingerprint recorded in the registry.
 """
 
 import argparse
+import os
 import shutil
-import urllib.request
-import zipfile
-from pathlib import Path
 
-from paths import MODEL_FILES, MODELS_DIR
-from predict import MODELS
-from report import write_report
-
-# The trained models, published as one zip per model holding models/<file or folder>.
-MODELS_RELEASE = "https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/download/models-v5"
-
-
-def download(key: str) -> None:
-    target = MODEL_FILES[key]
-    archive = MODELS_DIR / f"{target.stem}.zip.part"
-    staging = MODELS_DIR / f"{target.stem}.download"
-    try:
-        MODELS_DIR.mkdir(exist_ok=True)
-        with urllib.request.urlopen(f"{MODELS_RELEASE}/{target.stem}.zip", timeout=60) as response, archive.open("wb") as out:
-            shutil.copyfileobj(response, out)
-        _replace(_extract(archive, staging, target.name), target)
-        # A new modification time, even if the zip kept an old one: the app reloads the model.
-        target.touch()
-    finally:
-        archive.unlink(missing_ok=True)
-        _remove(staging)
-
-
-
-def _extract(archive: Path, staging: Path, name: str) -> Path:
-    """Extract the zip's models/<name> into staging and return its path there."""
-    _remove(staging)
-    with zipfile.ZipFile(archive) as zf:
-        for member in zf.namelist():
-            # Only the model's own files, and never outside the staging folder.
-            parts = Path(member).parts
-            if len(parts) >= 2 and parts[:2] == ("models", name) and ".." not in parts:
-                zf.extract(member, staging)
-    extracted = staging / "models" / name
-    if not extracted.exists():
-        raise RuntimeError(f"models/{name} absent du zip")
-    return extracted
-
-
-def _replace(new: Path, target: Path) -> None:
-    """Put new in place of target (a file or a folder), keeping target until new is in place."""
-    old = target.with_name(target.name + ".old")
-    _remove(old)
-    if target.exists():
-        target.rename(old)
-    new.rename(target)
-    _remove(old)
-
-
-def _remove(path: Path) -> None:
-    if path.is_dir():
-        shutil.rmtree(path)
-    else:
-        path.unlink(missing_ok=True)
+import paths
+import registry as registries
+from paths import MODEL_FILES, MODEL_NAMES
+from published import PublishedModels
+from report import report_file
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("models", nargs="+", choices=list(MODEL_FILES))
-    for key in parser.parse_args().models:
-        print(f"{key}: downloading...", flush=True)
-        download(key)
-        write_report(key, MODELS[key]())
-        print(f"{key}: saved to {MODEL_FILES[key]}", flush=True)
+    keys = parser.parse_args().models
+
+    app_follows_registry = registries.repository() is not None
+    if not app_follows_registry:
+        os.environ["MODEL_REGISTRY"] = registries.DEFAULT_REPOSITORY
+    published = PublishedModels()
+    published.sync()
+    problems = [published.registry_problem, *(published.version_problems.get(key) for key in keys)]
+    if any(problems):
+        raise SystemExit("\n".join(filter(None, problems)))
+    for key in keys:
+        version = published.version_of(key)
+        if version is None:
+            raise SystemExit(f"{MODEL_NAMES[key]}: no Published Version in the registry")
+        if not app_follows_registry:
+            paths.MODELS_DIR.mkdir(exist_ok=True)
+            staging = MODEL_FILES[key].with_name(MODEL_FILES[key].name + ".part")
+            shutil.copyfile(published.file_of(key).path, staging)
+            staging.replace(MODEL_FILES[key])  # a running app never sees half a file
+            shutil.copyfile(published.report_path_of(key), report_file(key))  # after the model: an older report is ignored
+        print(f"{version.id}: ready", flush=True)
 
 
 if __name__ == "__main__":

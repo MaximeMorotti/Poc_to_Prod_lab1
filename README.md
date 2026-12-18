@@ -29,7 +29,9 @@ web app at an API running elsewhere.
 1. **Test page (*Test des modèles*, the home page).** Choose the Classic Model (the default) or the
    BERT Model from its precision, Precision Target, Coverage and training date, then type a Title: only
    that model answers, with its 5 top-scored Tags. Greyed Tags are below its Confidence Threshold, so
-   they are not suggested. The first request after a change of model loads it: a few seconds.
+   they are not suggested. The first request after a change of model loads it: a few seconds. A link
+   downloads the file of each model (`GET /api/models/<model>/download`, 5 per minute and visitor).
+   Opening a `.joblib` file can run code: only open one you trust.
    A toggle replaces the model's Confidence Threshold with one you choose (slider from 0 to 1).
    The *Batch (fichier CSV)* tab takes a CSV of questions (drag and drop, `,` `;` or tab separated,
    up to 1 000 rows): it shows the chosen model's top 5 Tags for the first 5 questions and downloads
@@ -42,17 +44,18 @@ web app at an API running elsewhere.
    threshold, and its training history. Everything is read from the report saved with the model, so
    opening the page loads no model.
 3. **Admin page (*Administration*).** Administrators [sign in with GitHub](#sign-in-of-the-administrators)
-   there. For now it only shows who is signed in.
+   there, then compare each model's Candidates with its Published Version, publish one, or go back to
+   the previous version: see [Publish a Model Version](#publish-a-model-version).
 4. **API (<http://127.0.0.1:8000/docs>).** Every endpoint, documented and callable from the
    browser. One visitor may send 30 `/predict` and 5 `/predict/batch` requests per minute, from the web
    app or directly; beyond that the API answers 429 and says when to try again.
 
 ### Get or train the models
 
-The app only serves models: it neither trains nor downloads them. From the repository root:
+On your machine, the app serves the files of `models/`. From the repository root:
 
 ```sh
-uv run scripts/download.py classic bert         # the trained models, from the models-v5 release
+uv run scripts/download.py classic bert         # the Published Version of each model
 ```
 
 To train them yourself instead (a running app loads the new model by itself):
@@ -63,9 +66,9 @@ uv run scripts/train_classic.py                 # about a minute
 uv run --group train scripts/train_bert.py      # CPU only, about 7 minutes
 ```
 
-Training and `download.py` also measure the model and save its results next to it
-(`models/*.report.json`). For a model that has no report, or whose file was replaced since,
-`uv run scripts/report.py classic bert` writes it.
+Training also measures the model and saves its results next to it (`models/*.report.json`);
+`download.py` downloads them with the model. For a model that has no report, or whose file was replaced
+since, `uv run scripts/report.py classic bert` writes it.
 
 One model is in memory at a time: asking for the other one releases it. Set the environment variable
 `MAX_LOADED_MODELS=2` to keep both, on a server with enough RAM. Requests for Tag Suggestions are
@@ -97,6 +100,44 @@ Removing an account from the allowlist ends its access at its next request (on R
 variable restarts the app). Signing out deletes the browser's cookie; changing
 `SESSION_SECRET` signs everybody out.
 
+### Publish a Model Version
+
+Online, the app follows the **registry**: `registry.json`, alone on the `registry` branch of this
+repository, so changing it deploys nothing and each change is a commit. It lists the Model Versions with
+their SHA-256 fingerprints and metrics, and names the published and previous version of each model. Each
+Model Version's files (model and report) are in the GitHub release named after it.
+
+| Variable | Value |
+| --- | --- |
+| `MODEL_REGISTRY` | The repository holding the registry: `MaximeMorotti/Poc_to_Prod_lab1`, already set in the Docker image. Empty: the app serves the files of `models/` |
+| `GITHUB_TOKEN` | Needed to publish: a fine-grained token limited to that repository, with the *Contents* permission, read and write. Without it the app only reads the registry |
+
+- **Publish, go back:** buttons on the admin page, or `POST /api/admin/publish` and
+  `/api/admin/rollback`. The version is downloaded, checked against its fingerprint and loaded *before*
+  the registry changes: if anything fails, the version in service stays.
+- **Below its Precision Target,** a version is published only with an explicit confirmation, which the
+  API requires too (`confirm_below_target`).
+- **Two changes at once:** GitHub refuses a write based on an outdated registry; the app then applies its
+  change to the new one.
+- **GitHub unavailable:** the app keeps serving the last known versions; only publishing is refused. It
+  reads the registry again at start and every 5 minutes.
+
+Training on your machine creates no Model Version by itself. To make a Candidate of the models in
+`models/` (it creates a public release):
+
+```sh
+GITHUB_TOKEN=$(gh auth token) uv run scripts/register.py classic bert
+```
+
+To start a registry in another repository, create the branch once, with no other file so that it runs no
+workflow, then register the first versions with `--publish`:
+
+```sh
+blob=$(echo '{}' | git hash-object -w --stdin)
+tree=$(printf '100644 blob %s\tregistry.json\n' "$blob" | git mktree)
+git push origin "$(git commit-tree "$tree" -m 'Empty registry'):refs/heads/registry"
+```
+
 ## Tests
 
 ```sh
@@ -109,9 +150,9 @@ runs them at every push (`.github/workflows/tests.yml`).
 
 ## Deploy with Docker (Render)
 
-`launcher/Dockerfile` builds the whole app into one image. The trained models are downloaded
-from the release at build time, so the app answers as soon as it starts. Build from the repository
-root:
+`launcher/Dockerfile` builds the whole app into one image. The Published Versions are downloaded at
+build time, so the app can start without GitHub; at start it downloads what was published since. Build
+from the repository root:
 
 ```sh
 docker build -f launcher/Dockerfile -t tag-suggestion .
@@ -149,17 +190,30 @@ The peak also covers the largest batch accepted: 1,000 Titles of 1,000 character
 and no request failed. These figures are for the default setting; keeping both models in memory
 (`MAX_LOADED_MODELS=2`) was not measured.
 
+Publishing was measured in the same limits, with a fake GitHub on the same machine, so almost no download
+time, and no page open in a browser. The new version replaces the old one in memory, never next to it:
+
+| | 1 CPU | 0.1 CPU |
+| --- | ---: | ---: |
+| Start on an empty disk, both versions downloaded | 8 s | 53 s |
+| Publish a Candidate | 1.5-3.6 s | 6-7 s |
+| Go back to the previous version | 0.4 s | 4-5 s |
+| Slowest prediction meanwhile | 0.6 s | 6.9 s |
+
+Every prediction was answered and nothing was stopped. The container reached its 512 MB, but with the
+cache of the downloaded files, which the system takes back when it needs room.
+
 The image sets `OPENBLAS_NUM_THREADS=1`: otherwise NumPy starts one thread per core of the host,
 and `/predict` took 396 ms on 1 CPU with both models. On the free plan, keep the BERT Model's batches
 small: other predictions wait for them.
 
-To let Administrators sign in, add the [sign-in settings](#sign-in-of-the-administrators). Nobody can
+To let Administrators sign in and publish, add the [sign-in settings](#sign-in-of-the-administrators)
+and [`GITHUB_TOKEN`](#publish-a-model-version). Nobody can
 start a training online: in a container limited to 512 MB, even the Classic Model's ran out of memory
 and stopped the whole app (issue #12).
 
-If the service has a `MODELS` environment variable (Render passes it to the build as a build
-argument), delete it to deploy both models; `MODELS=classic` deploys the Classic Model only.
-Render's disk is wiped at each restart: only the models baked into the image stay.
+Render's disk is wiped at each restart: only the versions baked into the image stay, and the app
+downloads the Published Versions again if they are more recent.
 
 ## Results
 
@@ -286,8 +340,11 @@ the old dataset's test split. It remains in the Git history and the `models-v4` 
 | `scripts/app.py` | Starts the API and the web app together |
 | `scripts/api.py` | The JSON API (FastAPI); `scripts/auth.py` holds the sign-in and the guard of the admin routes, `scripts/rate_limit.py` the limit on requests for Tag Suggestions |
 | `scripts/model_store.py` | The models in memory: loads the requested one, releases the other |
+| `scripts/published.py` | The versions in service: follows the registry, publishes, goes back |
+| `scripts/registry.py`, `scripts/github.py` | The registry and its rules; the calls to GitHub |
+| `scripts/register.py` | Makes a Candidate of a trained model: a release and a line in the registry |
 | `scripts/report.py` | The results of a trained model, saved next to it |
-| `scripts/download.py` | Downloads the trained models from the release and measures them |
+| `scripts/download.py` | Downloads the Published Versions |
 | `scripts/` | Data preparation, both models' training, evaluation, and the paths they share (`paths.py`) |
 | `scripts/light_bert.py` | The BERT Model's inference in NumPy: tokenizer, encoder and file format |
 | `ui/` | The web app (Streamlit): one file per page, `api_client.py` for its calls to the API |

@@ -23,7 +23,7 @@ def pct(value: float | None) -> str:
     return "-" if value is None else f"{value:.1%}"
 
 
-def results_card(model: dict) -> None:
+def results_card(key: str, model: dict) -> None:
     """A model's results on the test split, from the report saved with it."""
     with st.container(border=True):
         st.subheader(model["name"])
@@ -36,6 +36,8 @@ def results_card(model: dict) -> None:
         trained = model["trained_at"]
         date = datetime.fromisoformat(trained).strftime("%d/%m/%Y") if trained else "date inconnue"
         st.caption(f"Precision Target : {model['precision_target']:.0%} · Entraîné le : {date}")
+        name = model["version"] or "le modèle"
+        st.markdown(f'<a href="{api.download_url(key)}" download>Télécharger {name}</a>', unsafe_allow_html=True)
 
 
 try:
@@ -43,9 +45,9 @@ try:
 except api.ApiError as error:
     st.error(f"**Erreur :** {error}")
     st.stop()
-for card, model in zip(st.columns(len(models)), models.values()):
+for card, (key, model) in zip(st.columns(len(models)), models.items()):
     with card:
-        results_card(model)
+        results_card(key, model)
 present = [key for key, model in models.items() if model["status"] == "present"]
 if not present:
     st.info(api.NO_MODEL)

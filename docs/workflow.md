@@ -156,14 +156,13 @@ L'API contrôle chaque route admin. Cacher un bouton dans Streamlit n'est pas un
    choisit, statistiques à l'appui. Un seul est en mémoire à la fois.
 5. Aucune publication automatique : l'Administrator publie chaque version.
 
-## Propositions à valider
-
-- **Registre :** un fichier JSON dans GitHub, car le disque de Render est effacé à chaque redémarrage.
-  Il contient la Published Version de chaque modèle, son empreinte SHA-256 et la fréquence.
-- **Intégrité :** l'app vérifie l'empreinte avant de charger un modèle, car ouvrir un fichier
-  `joblib` peut exécuter du code.
-- **Modèle sous le Precision Target :** publiable, mais signalé comme expérimental et jamais
-  proposé par défaut.
+6. Registre : `registry.json`, seul sur la branche `registry`, car le disque de Render est effacé à
+   chaque redémarrage. Il contient les Model Versions avec leur empreinte SHA-256 et leurs métriques, et
+   la version publiée et la précédente de chaque modèle. La fréquence d'entraînement s'y ajoutera (#19).
+7. Intégrité : l'app vérifie l'empreinte avant de charger un modèle, car ouvrir un fichier `joblib`
+   peut exécuter du code.
+8. Modèle sous le Precision Target : publiable, mais signalé et seulement après une confirmation
+   explicite, exigée aussi par l'API.
 
 ## Étapes d'implémentation
 

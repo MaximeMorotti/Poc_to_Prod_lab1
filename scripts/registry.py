@@ -1,0 +1,188 @@
+"""The registry: one JSON document in GitHub that says which Model Versions exist and which ones are
+published. It survives the restarts that wipe Render's disk, and each change of it is a commit.
+
+It is alone on its own branch, so that changing it deploys nothing. The training CI and the admin
+page both change it: see update().
+
+Settings, environment variables read again at every call:
+  MODEL_REGISTRY  the GitHub repository (owner/name) that holds the registry and the Model Versions.
+                  Empty: no registry, the app serves the files of models/ (local development)
+  GITHUB_TOKEN    needed to change the registry (permission on that repository: Contents, read and
+                  write); also raises GitHub's limit on reads
+"""
+
+import os
+import time
+from collections.abc import Callable
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+import github
+from evaluation import PRECISION_TARGETS
+from paths import MODEL_NAMES
+
+DEFAULT_REPOSITORY = "MaximeMorotti/Poc_to_Prod_lab1"
+BRANCH, FILE = "registry", "registry.json"
+MAX_ATTEMPTS = 5  # to write over a registry that others are changing
+
+# Also names a folder and a release: nothing that could lead elsewhere.
+VersionId = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=80)]
+
+
+class RegistryError(Exception):
+    """The registry cannot be read or changed now; the message is shown to the Administrator."""
+
+
+class ChangeRefused(Exception):
+    """The registry does not allow this change; the message is shown to the Administrator."""
+
+
+class UnknownVersion(ChangeRefused):
+    pass
+
+
+class _Entry(BaseModel):
+    model_config = ConfigDict(extra="allow")  # what a newer writer added is kept when writing back
+
+
+class StoredFile(_Entry):
+    """A file of a Model Version's release."""
+
+    name: str
+    sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    bytes: int
+
+
+class SplitMetrics(_Entry):
+    precision: float | None  # None: no Tag was suggested
+    coverage: float | None
+    recall: float | None
+
+
+class ModelVersion(_Entry):
+    """One training's immutable result. Its files are in the GitHub release named after its id."""
+
+    id: VersionId
+    model: Literal["classic", "bert"]
+    trained_at: str
+    threshold: float
+    metrics: dict[Literal["validation", "test"], SplitMetrics]
+    file: StoredFile
+    report: StoredFile
+
+    @property
+    def below_target(self) -> bool:
+        precision = self.metrics["test"].precision
+        return precision is None or precision < PRECISION_TARGETS[self.model]
+
+
+class Publication(_Entry):
+    published: VersionId | None = None
+    previous: VersionId | None = None
+
+
+class Registry(_Entry):
+    versions: dict[VersionId, ModelVersion] = {}
+    models: dict[Literal["classic", "bert"], Publication] = {}
+
+    def publication(self, key: str) -> Publication:
+        return self.models.get(key) or Publication()
+
+    def published(self, key: str) -> ModelVersion | None:
+        return self.versions.get(self.publication(key).published)
+
+    def version(self, version_id: str) -> ModelVersion:
+        if version_id not in self.versions:
+            raise UnknownVersion(f"La version {version_id} n'est pas dans le registre")
+        return self.versions[version_id]
+
+
+# ---------------------------------------------------------------- the changes
+
+
+def add(registry: Registry, version: ModelVersion) -> None:
+    """The new version is a Candidate: nothing else publishes it."""
+    if version.id in registry.versions:
+        raise ChangeRefused(f"La version {version.id} est déjà dans le registre")
+    registry.versions[version.id] = version
+
+
+def publish(registry: Registry, version_id: str, confirmed: bool) -> None:
+    version = registry.version(version_id)
+    current = registry.publication(version.model)
+    if current.published == version_id:
+        raise ChangeRefused(f"La version {version_id} est déjà publiée")
+    if version.below_target and not confirmed:
+        raise ChangeRefused(
+            f"La version {version_id} est sous le Precision Target du {MODEL_NAMES[version.model]} "
+            f"({PRECISION_TARGETS[version.model]:.0%}) : sa publication demande une confirmation explicite"
+        )
+    _set_published(registry, version, current)
+
+
+def roll_back(registry: Registry, version_id: str) -> None:
+    """Publish the previous version again. The caller names it: clicking twice, or after somebody
+    else's change, does not bring back another version."""
+    version = registry.version(version_id)
+    current = registry.publication(version.model)
+    if current.previous != version_id:
+        raise ChangeRefused(f"La version {version_id} n'est plus la version précédente du {MODEL_NAMES[version.model]}")
+    _set_published(registry, version, current)
+
+
+def _set_published(registry: Registry, version: ModelVersion, current: Publication) -> None:
+    registry.models[version.model] = current.model_copy(update={"published": version.id, "previous": current.published})
+
+
+# ---------------------------------------------------------------- in GitHub
+
+
+def repository() -> str | None:
+    """The repository of the registry; None when this app does not use one."""
+    return os.environ.get("MODEL_REGISTRY", "").strip() or None
+
+
+def token() -> str | None:
+    return os.environ.get("GITHUB_TOKEN", "").strip() or None
+
+
+def require_token() -> None:
+    if not token():
+        raise RegistryError("Le réglage GITHUB_TOKEN manque : le registre ne peut pas être modifié")
+
+
+def fetch() -> Registry:
+    return _fetch()[0]
+
+
+def _fetch() -> tuple[Registry, str]:
+    try:
+        content, revision = github.read_file(repository(), BRANCH, FILE, token())
+        return Registry.model_validate_json(content), revision
+    except github.GitHubError as error:
+        raise RegistryError(f"Le registre est inaccessible sur GitHub ({error})") from error
+    except ValidationError as error:
+        raise RegistryError(f"Le registre est illisible ({error.error_count()} erreurs)") from error
+
+
+def update(change: Callable[[Registry], None], message: str) -> Registry:
+    """Apply the change to the registry in GitHub and return the result.
+
+    GitHub refuses a write based on an outdated registry: the change is then applied again to the
+    new one, so two simultaneous changes are both kept, or the second is refused by its own rules.
+    """
+    require_token()
+    for attempt in range(MAX_ATTEMPTS):
+        time.sleep(0.2 * attempt)
+        registry, revision = _fetch()
+        change(registry)
+        content = registry.model_dump_json(indent=2).encode()
+        try:
+            github.write_file(repository(), BRANCH, FILE, content, revision, message, token())
+        except github.Conflict:
+            continue
+        except github.GitHubError as error:
+            raise RegistryError(f"GitHub n'a pas confirmé la modification du registre ({error})") from error
+        return registry
+    raise RegistryError("Le registre est modifié par d'autres en ce moment. Réessayez dans un instant.")

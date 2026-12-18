@@ -10,6 +10,7 @@ Usage: uv run scripts/train_classic.py
 import time
 from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
 
 import joblib
 import numpy as np
@@ -84,10 +85,12 @@ def classic_scorer(pipeline) -> Callable[[list[str]], np.ndarray]:
     return score
 
 
-def load_classic_model() -> TrainedModel:
-    if not MODEL_FILES["classic"].exists():
+def load_classic_model(path: Path | None = None) -> TrainedModel:
+    """The model saved in this file (by default, the one in models/)."""
+    path = path or MODEL_FILES["classic"]
+    if not path.exists():
         raise SystemExit("Classic Model not found: run `uv run scripts/train_classic.py` first")
-    model = joblib.load(MODEL_FILES["classic"])
+    model = joblib.load(path)
     return TrainedModel(
         name=MODEL_NAMES["classic"],
         tag_vocabulary=model["tag_vocabulary"],

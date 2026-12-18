@@ -1,28 +1,32 @@
-"""The JSON API (FastAPI): Tag Suggestions of the model the Author chose, each model's results, and
-the Administrators' sign-in (auth.py). It neither trains nor downloads models, and serves no page:
-the web app is the Streamlit app in ui/, which calls this API.
+"""The JSON API (FastAPI): Tag Suggestions of the model the Author chose, each model's results and
+file, and for the Administrators the sign-in (auth.py) and the publication of Model Versions
+(published.py). It never trains, and serves no page: the web app is the Streamlit app in ui/, which
+calls this API.
 
 Usage: uv run scripts/api.py   then the API answers on http://127.0.0.1:8000
   (scripts/app.py starts it together with the Streamlit app; the launchers use that)
   /docs  every endpoint, documented and testable (FastAPI / OpenAPI)
 """
 
+import threading
+from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
 import numpy as np
 import uvicorn
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException
 
 from auth import admin_router, auth_router
 from evaluation import PRECISION_TARGETS
-from model_store import ModelStore, ModelUnavailable, TooManyWaiting
+from model_store import ModelUnavailable, TooManyWaiting
 from paths import MODEL_NAMES, model_presence
+from published import FIRST_SYNC_SECONDS, PublishedModels, VersionUnusable
 from rate_limit import RateLimit
-from report import read_report
+from registry import ChangeRefused, ModelVersion, RegistryError, SplitMetrics, UnknownVersion
 from suggestion import MAX_SUGGESTED_TAGS, TrainedModel
 
 HOST, PORT = "127.0.0.1", 8000
@@ -30,7 +34,7 @@ URL = f"http://{HOST}:{PORT}"
 
 # ---------------------------------------------------------------- models
 
-store = ModelStore()
+published = PublishedModels()
 
 
 def top_tags(model: TrainedModel, titles: list[str], threshold: float) -> list[list[dict]]:
@@ -48,7 +52,7 @@ def suggestions(key: str, titles: list[str], threshold: float | None) -> dict:
     """The model's name, the threshold applied (the Author's, else the model's) and the top Tags of
     every Title; or the HTTP error that says why there are none."""
     try:
-        with store.use(key) as model:
+        with published.store.use(key) as model:
             applied = model.confidence_threshold if threshold is None else threshold
             return {
                 "key": key,
@@ -119,6 +123,7 @@ class ModelSummary(BaseModel):
     """What an Author needs to choose a model. The results are None without a report."""
 
     name: str
+    version: str | None  # the Published Version's id; None for a model trained on this machine
     status: Literal["present", "incomplete", "absent"]  # 'incomplete' is an empty file: an interrupted copy
     loaded: bool  # in memory; otherwise the next request for it loads it first
     precision_target: float
@@ -131,15 +136,60 @@ class ApiError(BaseModel):
     error: str
 
 
+class VersionSummary(BaseModel):
+    id: str
+    trained_at: str
+    threshold: float
+    metrics: dict[Literal["validation", "test"], SplitMetrics]
+    below_target: bool  # publishing it needs an explicit confirmation
+
+
+class ModelVersions(BaseModel):
+    """One model's versions, as the registry tells them."""
+
+    name: str
+    precision_target: float
+    published: VersionSummary | None
+    previous: VersionSummary | None
+    candidates: list[VersionSummary]  # every version but the published one, the most recent first
+    serving: str | None  # the version that answers now: the published one, unless `problem` says why not
+    problem: str | None
+
+
+class RegistryState(BaseModel):
+    problem: str | None  # the registry could not be read again: this is its last known state
+    models: dict[ModelKey, ModelVersions]
+
+
+class PublishRequest(BaseModel):
+    version: str
+    confirm_below_target: bool = False  # required for a version below its Precision Target
+
+
+class RollbackRequest(BaseModel):
+    version: str  # the previous version, as the caller saw it: refused if it changed since
+
+
 # ---------------------------------------------------------------- routes
 
+
+@asynccontextmanager
+async def follow_registry(app: FastAPI):
+    """Read the registry at start, so that the first answers already come from the right versions,
+    then regularly."""
+    ready, stop = threading.Event(), threading.Event()
+    threading.Thread(target=published.run, args=(ready, stop), daemon=True).start()
+    ready.wait(FIRST_SYNC_SECONDS)
+    yield
+    stop.set()
+
+
 app = FastAPI(
+    lifespan=follow_registry,
     title="Stack Overflow Tag Suggestion",
     description="Suggests Stack Overflow Tags for a question Title with the model you choose (Classic Model "
     "or BERT Model). Requests for Tag Suggestions are limited per visitor.",
 )
-app.include_router(auth_router)
-app.include_router(admin_router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -199,8 +249,8 @@ def models() -> dict[ModelKey, ModelSummary]:
 
 
 def model_summary(key: str) -> ModelSummary:
-    status = model_presence(key)
-    report = read_report(key) if status == "present" else None
+    status, version = published.presence(key), published.version_of(key)
+    report = published.report_of(key) if status == "present" else None
     results = {}
     if report:
         test = report["metrics"]["test"]
@@ -211,8 +261,9 @@ def model_summary(key: str) -> ModelSummary:
         }
     return ModelSummary(
         name=MODEL_NAMES[key],
+        version=version.id if version else None,
         status=status,
-        loaded=store.is_loaded(key),
+        loaded=published.store.is_loaded(key),
         precision_target=PRECISION_TARGETS[key],
         **results,
     )
@@ -223,12 +274,104 @@ def model_stats(key: ModelKey) -> dict:
     """The report saved with the model: its metrics on the validation and test splits at its
     Confidence Threshold, precision and Coverage at other thresholds (validation), and its training.
     Loads no model."""
-    if model_presence(key) != "present":
+    if published.presence(key) != "present":
         raise HTTPException(404, str(ModelUnavailable(key)))
-    report = read_report(key)
+    report = published.report_of(key)
     if report is None:
         raise HTTPException(404, f"Pas de rapport pour le {MODEL_NAMES[key]} : `uv run scripts/report.py {key}` le crée")
     return report
+
+
+@app.get(
+    "/api/models/{key}/download",
+    response_class=FileResponse,
+    responses={404: {"model": ApiError}, 429: {"model": ApiError}},
+    dependencies=[Depends(RateLimit(per_minute=5))],
+    tags=["models"],
+)
+def download_model(key: ModelKey) -> FileResponse:
+    """The file of the model's Published Version, to use it on another machine with this project's code."""
+    file, version = published.file_of(key), published.version_of(key)
+    if file is None or model_presence(file.path) != "present":
+        raise HTTPException(404, str(ModelUnavailable(key)))
+    return FileResponse(file.path, filename=f"{version.id}{file.path.suffix}" if version else file.path.name)
+
+
+# ---------------------------------------------------------------- admin routes
+
+
+def version_summary(version: ModelVersion | None) -> VersionSummary | None:
+    if version is None:
+        return None
+    return VersionSummary(
+        id=version.id,
+        trained_at=version.trained_at,
+        threshold=version.threshold,
+        metrics=version.metrics,
+        below_target=version.below_target,
+    )
+
+
+def registry_state() -> RegistryState:
+    registry = published.registry
+    if registry is None:
+        raise HTTPException(503, published.registry_problem or "Ce serveur n'utilise pas de registre : réglez MODEL_REGISTRY")
+    models = {}
+    for key in MODEL_NAMES:
+        publication, serving = registry.publication(key), published.version_of(key)
+        candidates = [v for v in registry.versions.values() if v.model == key and v.id != publication.published]
+        models[key] = ModelVersions(
+            name=MODEL_NAMES[key],
+            precision_target=PRECISION_TARGETS[key],
+            published=version_summary(registry.published(key)),
+            previous=version_summary(registry.versions.get(publication.previous)),
+            candidates=[version_summary(v) for v in sorted(candidates, key=lambda v: v.trained_at, reverse=True)],
+            serving=serving.id if serving else None,
+            problem=published.version_problems.get(key),
+        )
+    return RegistryState(problem=published.registry_problem, models=models)
+
+
+def changed(change, *args) -> RegistryState:
+    """Make the change and answer with the new state, or with the HTTP error that says why not."""
+    try:
+        change(*args)
+    except UnknownVersion as error:
+        raise HTTPException(404, str(error)) from error
+    except ChangeRefused as error:
+        raise HTTPException(409, str(error)) from error
+    except VersionUnusable as error:
+        raise HTTPException(502, str(error)) from error
+    except RegistryError as error:
+        raise HTTPException(503, str(error)) from error
+    return registry_state()
+
+
+CHANGE_ERRORS = {status: {"model": ApiError} for status in (404, 409, 502, 503)}
+
+
+@admin_router.get("/registry", responses={503: {"model": ApiError}})
+def read_registry() -> RegistryState:
+    """Every Model Version, read again from GitHub; the last known state if GitHub does not answer."""
+    published.sync()
+    return registry_state()
+
+
+@admin_router.post("/publish", responses=CHANGE_ERRORS)
+def publish(request: PublishRequest) -> RegistryState:
+    """Make a Candidate the Published Version of its model. Authors get it at once. A version below
+    its Precision Target is refused without `confirm_below_target`."""
+    return changed(published.publish, request.version, request.confirm_below_target)
+
+
+@admin_router.post("/rollback", responses=CHANGE_ERRORS)
+def rollback(request: RollbackRequest) -> RegistryState:
+    """Publish the previous version of a model again."""
+    return changed(published.roll_back, request.version)
+
+
+app.include_router(auth_router)
+app.include_router(admin_router)
 
 
 if __name__ == "__main__":

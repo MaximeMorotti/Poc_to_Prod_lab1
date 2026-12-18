@@ -10,7 +10,7 @@ import github
 import paths
 import prepare_data
 from api import app
-from model_store import ModelStore
+from published import PublishedModels
 
 
 @pytest.fixture
@@ -31,10 +31,13 @@ def settings(monkeypatch, tmp_path):
     monkeypatch.setenv("ADMIN_ALLOWLIST", "MaximeMorotti, SomeoneElse")
     monkeypatch.delenv("TAG_UI_URL", raising=False)
     monkeypatch.delenv("MAX_LOADED_MODELS", raising=False)
+    monkeypatch.delenv("MODEL_REGISTRY", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.setattr(paths, "VERSIONS_DIR", tmp_path / "versions")
     for key, file in paths.MODEL_FILES.items():
         monkeypatch.setitem(paths.MODEL_FILES, key, tmp_path / file.name)
     monkeypatch.setattr(prepare_data, "POSTS_FILE", tmp_path / "posts.csv")
-    monkeypatch.setattr(api, "store", ModelStore())  # no model left in memory by another test
+    monkeypatch.setattr(api, "published", PublishedModels())  # no model left in memory by another test
 
 
 @pytest.fixture

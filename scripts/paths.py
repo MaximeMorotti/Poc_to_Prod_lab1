@@ -3,6 +3,7 @@
 Every path is absolute: scripts work from any current directory.
 """
 
+import hashlib
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent  # scripts/ lives one level below the repository root
@@ -24,11 +25,18 @@ MODELS_DIR = ROOT / "models"
 MODEL_NAMES = {"classic": "Classic Model", "bert": "BERT Model"}
 # The single file each model is saved as, by model name.
 MODEL_FILES = {"classic": MODELS_DIR / "classic_model.joblib", "bert": MODELS_DIR / "bert_model.npz"}
+# The Model Versions downloaded from GitHub, one folder each, when the app uses a registry.
+VERSIONS_DIR = MODELS_DIR / "versions"
 
 
-def model_presence(key: str) -> str:
+def model_presence(path: Path) -> str:
     """'present', 'incomplete' (an empty file: an interrupted copy) or 'absent'."""
-    path = MODEL_FILES[key]
     if not path.is_file():
         return "absent"
     return "present" if path.stat().st_size > 0 else "incomplete"
+
+
+def fingerprint(path: Path) -> str:
+    """The file's SHA-256."""
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()

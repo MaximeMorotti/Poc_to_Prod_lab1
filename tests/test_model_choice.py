@@ -95,7 +95,7 @@ def test_predictions_waiting_for_their_turn_do_not_block_the_rest(client, small_
         return client.post("/predict", json={"title": TITLE}, headers={"X-Client-IP": f"crowd-{i}"}).status_code
 
     with ThreadPoolExecutor(60) as crowd:
-        with api.store.use("classic"):  # a long prediction
+        with api.published.store.use("classic"):  # a long prediction
             answers = [crowd.submit(one, i) for i in range(60)]
             while sum(answer.done() for answer in answers) < 60 - 10:  # refused at once: too many are waiting
                 time.sleep(0.01)

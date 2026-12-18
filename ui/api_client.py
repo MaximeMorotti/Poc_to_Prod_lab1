@@ -48,16 +48,41 @@ def has_session() -> bool:
     return SESSION_COOKIE in st.context.cookies
 
 
+def _admin_call(method: str, path: str, *, timeout: float, **kwargs) -> requests.Response:
+    """With the visitor's session: the API decides whether it is an Administrator's."""
+    cookie = st.context.cookies.get(SESSION_COOKIE)
+    return _call(method, path, timeout=timeout, cookies={SESSION_COOKIE: cookie} if cookie else None, **kwargs)
+
+
 def admin_login() -> str | None:
     """The GitHub account of the signed-in Administrator; None if the visitor is not signed in.
     Raises ApiError if the account was removed from the allowlist or the sign-in is not configured."""
-    cookie = st.context.cookies.get(SESSION_COOKIE)
-    response = _call("GET", "/api/admin/session", timeout=5, cookies={SESSION_COOKIE: cookie} if cookie else None)
+    response = _admin_call("GET", "/api/admin/session", timeout=5)
     return None if response.status_code == 401 else _json(response)["login"]
 
 
+def registry() -> dict:
+    """Every Model Version by model: the published one, the previous one, the Candidates."""
+    return _json(_admin_call("GET", "/api/admin/registry", timeout=120))  # may download a version published elsewhere
+
+
+def publish(version: str, confirm_below_target: bool) -> dict:
+    body = {"version": version, "confirm_below_target": confirm_below_target}
+    return _json(_admin_call("POST", "/api/admin/publish", json=body, timeout=300))
+
+
+def roll_back(version: str) -> dict:
+    """Publish the previous version again; `version` is its id, as shown to the Administrator."""
+    return _json(_admin_call("POST", "/api/admin/rollback", json={"version": version}, timeout=300))
+
+
+def download_url(key: str) -> str:
+    """Where the visitor's browser downloads the model's Published Version."""
+    return f"{PUBLIC_API_URL}/api/models/{key}/download"
+
+
 def models() -> dict[str, dict]:
-    """Every model by key, in display order: name, status, Precision Target, results on test, training date."""
+    """Every model by key, in display order: name, version, status, Precision Target, results on test, training date."""
     return _json(_call("GET", "/api/models", timeout=5))
 
 

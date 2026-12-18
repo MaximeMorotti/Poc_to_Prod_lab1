@@ -1,21 +1,36 @@
 """A GitHub that runs on this machine: a real HTTP server, so the API talks to it as to the real one."""
 
+import base64
+import hashlib
 import json
 import threading
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 CLIENT_ID, CLIENT_SECRET = "test-client-id", "test-client-secret"
+REPOSITORY, TOKEN = "someone/models", "test-token"
 
 
 class FakeGitHub:
-    """`login` is the account of the person who signs in; `down` makes every answer an error."""
+    """`login` is the account of the person who signs in; `down` makes every answer an error.
+
+    It holds one repository: `registry`, the file on the branch of that name, and `releases`, the
+    files of each published release. `before_write` is called once, just before the next change of the
+    registry is examined: what somebody else does at the same time.
+    """
 
     def __init__(self):
         self.login = "MaximeMorotti"
         self.down = False
         self._codes: set[str] = set()
         self._tokens: dict[str, str] = {}
+        self.registry = b"{}"
+        self.commits: list[str] = []
+        self.releases: dict[str, dict[str, bytes]] = {}
+        self.before_write: Callable[[], None] | None = None
+        self._drafts: dict[str, tuple[str, dict[str, bytes]]] = {}
+        self._writing = threading.Lock()
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -24,6 +39,12 @@ class FakeGitHub:
 
             def do_POST(self):
                 fake._post(self)
+
+            def do_PUT(self):
+                fake._write_registry(self)
+
+            def do_PATCH(self):
+                fake._publish_release(self)
 
             def log_message(self, *args):
                 pass
@@ -56,12 +77,53 @@ class FakeGitHub:
         if url.path == "/user":
             login = self._tokens.get(request.headers.get("Authorization", "").removeprefix("Bearer "))
             return _answer(request, 200, {"login": login}) if login else _answer(request, 401, {"message": "Bad credentials"})
+        if url.path == CONTENTS and parse_qs(url.query)["ref"] == ["registry"]:
+            content = base64.encodebytes(self.registry).decode()  # in lines, as GitHub does
+            return _answer(request, 200, {"content": content, "sha": self._revision()})
+        if url.path.startswith(f"/{REPOSITORY}/releases/download/"):
+            release, name = url.path.split("/")[-2:]
+            if name in self.releases.get(release, {}):
+                return _send(request, 200, "application/octet-stream", self.releases[release][name])
         return _answer(request, 404, {"message": "Not Found"})
 
-    def _post(self, request: BaseHTTPRequestHandler) -> None:
-        body = parse_qs(request.rfile.read(int(request.headers.get("Content-Length", 0))).decode())
+    def _revision(self) -> str:
+        return hashlib.sha1(self.registry).hexdigest()
+
+    def _write_registry(self, request: BaseHTTPRequestHandler) -> None:
+        body = json.loads(_body(request))
+        if self.before_write:
+            meanwhile, self.before_write = self.before_write, None
+            meanwhile()
         if self.down:
             return _answer(request, 503, {})
+        if request.path != CONTENTS or body["branch"] != "registry" or not _has_token(request):
+            return _answer(request, 404, {"message": "Not Found"})
+        with self._writing:
+            if body["sha"] != self._revision():
+                return _answer(request, 409, {"message": f"registry.json does not match {body['sha']}"})
+            self.registry = base64.b64decode(body["content"])
+            self.commits.append(body["message"])
+        return _answer(request, 200, {})
+
+    def _publish_release(self, request: BaseHTTPRequestHandler) -> None:
+        tag, files = self._drafts.pop(request.path.split("/")[-1])
+        assert json.loads(_body(request))["draft"] is False
+        self.releases[tag] = files
+        _answer(request, 200, {})
+
+    def _post(self, request: BaseHTTPRequestHandler) -> None:
+        content = _body(request)
+        if self.down:
+            return _answer(request, 503, {})
+        url = urlsplit(request.path)
+        if url.path == f"/repos/{REPOSITORY}/releases" and _has_token(request):
+            number = str(len(self._drafts) + len(self.releases))
+            self._drafts[number] = (json.loads(content)["tag_name"], {})
+            return _answer(request, 201, {"id": int(number), "upload_url": f"{self.url}/upload/{number}{{?name,label}}"})
+        if url.path.startswith("/upload/") and _has_token(request):
+            self._drafts[url.path.split("/")[-1]][1][parse_qs(url.query)["name"][0]] = content
+            return _answer(request, 201, {})
+        body = parse_qs(content.decode())
         if request.path != "/login/oauth/access_token":
             return _answer(request, 404, {"message": "Not Found"})
         code = body.get("code", [""])[0]
@@ -73,13 +135,25 @@ class FakeGitHub:
         return _answer(request, 200, {"access_token": token, "token_type": "bearer"})
 
 
+CONTENTS = f"/repos/{REPOSITORY}/contents/registry.json"
 CALLBACK_URL = "http://127.0.0.1:8000/api/auth/callback"  # the one registered in the OAuth app
 
 
+def _body(request: BaseHTTPRequestHandler) -> bytes:
+    return request.rfile.read(int(request.headers.get("Content-Length", 0)))
+
+
+def _has_token(request: BaseHTTPRequestHandler) -> bool:
+    return request.headers.get("Authorization") == f"Bearer {TOKEN}"
+
+
 def _answer(request: BaseHTTPRequestHandler, status: int, body: dict) -> None:
-    content = json.dumps(body).encode()
+    _send(request, status, "application/json", json.dumps(body).encode())
+
+
+def _send(request: BaseHTTPRequestHandler, status: int, content_type: str, content: bytes) -> None:
     request.send_response(status)
-    request.send_header("Content-Type", "application/json")
+    request.send_header("Content-Type", content_type)
     request.send_header("Content-Length", str(len(content)))
     request.end_headers()
     request.wfile.write(content)

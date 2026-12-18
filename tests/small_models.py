@@ -15,7 +15,7 @@ TITLES = [f"{word} question {i}" for i in range(6) for word in ("csharp", "panda
 TRUE_TAGS = [TAGS[i % 2] for i in range(len(TITLES))]
 
 
-def save_small_classic(confidence_threshold: float = 0.5) -> None:
+def save_small_classic(confidence_threshold: float = 0.5, day: str = "2026-12-01") -> None:
     pipeline = build_pipeline()
     pipeline.fit(TITLES, np.array([[tag == t for t in TAGS] for tag in TRUE_TAGS], dtype=int))
     joblib.dump(
@@ -23,7 +23,7 @@ def save_small_classic(confidence_threshold: float = 0.5) -> None:
             "pipeline": pipeline,
             "tag_vocabulary": TAGS,
             "confidence_threshold": confidence_threshold,
-            "training_report": training("2026-12-01"),
+            "training_report": training(day),
         },
         paths.MODEL_FILES["classic"],
     )

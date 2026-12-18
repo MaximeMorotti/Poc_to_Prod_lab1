@@ -5,6 +5,7 @@ Usage: uv run scripts/predict.py "How do I parse JSON in C#?" [--model classic|b
 
 import argparse
 from collections.abc import Callable
+from pathlib import Path
 
 from light_bert import load_light_bert
 from paths import MODEL_FILES
@@ -12,14 +13,17 @@ from suggestion import TagSuggestion, TrainedModel
 from train_classic import load_classic_model
 
 
-def load_bert_model() -> TrainedModel:
-    if not MODEL_FILES["bert"].exists():
+def load_bert_model(path: Path | None = None) -> TrainedModel:
+    """The model saved in this file (by default, the one in models/)."""
+    path = path or MODEL_FILES["bert"]
+    if not path.exists():
         raise SystemExit("BERT Model not found: run `uv run --group train scripts/train_bert.py` first")
-    return load_light_bert(MODEL_FILES["bert"])
+    return load_light_bert(path)
 
 
-# Every trained model, by command-line name. Each loader returns a TrainedModel.
-MODELS: dict[str, Callable[[], TrainedModel]] = {
+# Every trained model, by command-line name. Each loader takes the file to read (by default, the
+# one in models/) and returns a TrainedModel.
+MODELS: dict[str, Callable[..., TrainedModel]] = {
     "classic": load_classic_model,
     "bert": load_bert_model,
 }

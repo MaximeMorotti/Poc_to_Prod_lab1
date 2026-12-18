@@ -2,8 +2,7 @@
 .git
 .venv
 models
-data/*
-!data/stackoverflow_questions.csv
+data
 **/__pycache__
 *.zip
 launcher/*.bat

@@ -2,6 +2,7 @@ name: Tests
 
 on:
   push:
+    branches: ["**"]  # not the tags: each Model Version adds one
   pull_request:
 
 permissions:

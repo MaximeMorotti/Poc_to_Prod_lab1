@@ -4,15 +4,16 @@
 #   docker build -f launcher/Dockerfile -t tag-suggestion .
 #   docker run -p 8501:8501 tag-suggestion          then open http://127.0.0.1:8501
 #
-# The trained models are downloaded from the GitHub release at build time, so the app answers as
-# soon as it starts (Render's disk is wiped at every restart). torch is not installed: the BERT
+# The Published Versions are downloaded at build time, so the app can start even when GitHub does not
+# answer (Render's disk is wiped at every restart). At start it reads the registry again and downloads
+# what was published since: publishing needs no new image. torch is not installed: the BERT
 # Model runs on NumPy (scripts/light_bert.py).
 #
 # Render: New > Web Service > this repository, Language "Docker", Dockerfile Path
 # "./launcher/Dockerfile", Docker Build Context Directory ".". Render sets PORT; a reverse proxy
 # (Caddy, launcher/Caddyfile) listens on it and serves the web app on / and the API on /docs,
 # /api/* and /predict. Behind it the API runs on 127.0.0.1:8000 and the web app on 127.0.0.1:8502.
-# The Administrators' sign-in needs environment variables: README.md lists them.
+# The Administrators' sign-in and the publications need environment variables: README.md lists them.
 
 FROM python:3.13-slim
 
@@ -35,12 +36,10 @@ COPY scripts/ scripts/
 COPY ui/ ui/
 COPY .streamlit/ .streamlit/
 COPY launcher/Caddyfile launcher/
-# The raw dataset scripts/paths.py chooses (DATASET = "new"). If it changes, copy the files it
-# names here and in .dockerignore, or the build fails: the models' results are measured on it.
-COPY data/stackoverflow_questions.csv data/
 
-ARG MODELS="classic bert"
-RUN .venv/bin/python scripts/download.py ${MODELS}
+# The GitHub repository that holds the registry and the Model Versions (scripts/registry.py).
+ENV MODEL_REGISTRY=MaximeMorotti/Poc_to_Prod_lab1
+RUN .venv/bin/python scripts/download.py classic bert
 
 ENV PATH="/app/.venv/bin:$PATH"
 # NumPy would start one thread per core of the host, not of the container: on a 1-CPU limit they
