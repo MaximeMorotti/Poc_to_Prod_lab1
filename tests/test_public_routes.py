@@ -17,11 +17,12 @@ def test_nobody_can_start_a_training_or_a_download_on_the_server(client, path):
 
 
 def test_the_presence_of_each_model_is_public(client):
-    assert client.get("/api/models").json() == {"classic": "absent", "bert": "absent"}
+    models = client.get("/api/models").json()
+    assert {key: model["status"] for key, model in models.items()} == {"classic": "absent", "bert": "absent"}
 
 
 @pytest.mark.parametrize(("path", "body", "limit"), [("/predict", TITLE, 30), ("/predict/batch", BATCH, 5)])
-def test_predictions_are_limited_per_visitor_and_per_minute(client, later, path, body, limit):
+def test_predictions_are_limited_per_visitor_and_per_minute(client, small_models, later, path, body, limit):
     busy, other = visitor(f"busy{path}"), visitor(f"other{path}")
     for _ in range(limit):
         assert client.post(path, json=body, headers=busy).status_code == 200
@@ -36,7 +37,7 @@ def test_predictions_are_limited_per_visitor_and_per_minute(client, later, path,
     assert client.post(path, json=body, headers=busy).status_code == 200
 
 
-def test_changing_address_inside_one_ipv6_network_does_not_escape_the_limit(client):
+def test_changing_address_inside_one_ipv6_network_does_not_escape_the_limit(client, small_models):
     """A subscriber is given a whole /64: billions of addresses."""
     answers = [client.post("/predict/batch", json=BATCH, headers=visitor(f"2001:db8:1:2::{i}")) for i in range(6)]
     assert [answer.status_code for answer in answers] == [200] * 5 + [429]

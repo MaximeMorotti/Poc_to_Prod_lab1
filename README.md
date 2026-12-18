@@ -26,18 +26,21 @@ web app at an API running elsewhere.
 
 ## Use the app
 
-1. **Test page (*Test des modèles*, the home page).** Type a Title and see the 5 top-scored
-   Tags of every present model, side by side. Greyed Tags are below that model's Confidence
-   Threshold, so they are not suggested. The first request loads the models: a few seconds.
-   A toggle replaces every model's Confidence Threshold with one you choose (slider from 0 to 1).
+1. **Test page (*Test des modèles*, the home page).** Choose the Classic Model (the default) or the
+   BERT Model from its precision, Precision Target, Coverage and training date, then type a Title: only
+   that model answers, with its 5 top-scored Tags. Greyed Tags are below its Confidence Threshold, so
+   they are not suggested. The first request after a change of model loads it: a few seconds.
+   A toggle replaces the model's Confidence Threshold with one you choose (slider from 0 to 1).
    The *Batch (fichier CSV)* tab takes a CSV of questions (drag and drop, `,` `;` or tab separated,
-   up to 10 000 rows): it shows each model's top 5 Tags for the first 5 questions and downloads
+   up to 1 000 rows): it shows the chosen model's top 5 Tags for the first 5 questions and downloads
    the whole result as a CSV (`<model>_suggested_tags`, `<model>_tag_1..5`, `<model>_score_1..5`).
-   API side: `threshold` is optional on `POST /predict`, and `POST /predict/batch` takes `titles`.
+   API side: `POST /predict` takes `title`, `POST /predict/batch` takes `titles`; both accept `model`
+   (`classic` by default, or `bert`) and `threshold`. An unknown model is refused with a 400, a model
+   that is not on the server with a 503.
 2. **Statistics page (*Statistiques*).** Each present model's Confidence Threshold, precision,
    Coverage and recall on the validation and test splits, a chart of precision and Coverage at every
-   threshold, and the training history of a model trained here. The first opening computes the
-   metrics (a few seconds).
+   threshold, and its training history. Everything is read from the report saved with the model, so
+   opening the page loads no model.
 3. **Admin page (*Administration*).** Administrators [sign in with GitHub](#sign-in-of-the-administrators)
    there. For now it only shows who is signed in.
 4. **API (<http://127.0.0.1:8000/docs>).** Every endpoint, documented and callable from the
@@ -59,6 +62,14 @@ uv run scripts/prepare_data.py                  # once: the split both models us
 uv run scripts/train_classic.py                 # about a minute
 uv run --group train scripts/train_bert.py      # CPU only, about 7 minutes
 ```
+
+Training and `download.py` also measure the model and save its results next to it
+(`models/*.report.json`). For a model that has no report, or whose file was replaced since,
+`uv run scripts/report.py classic bert` writes it.
+
+One model is in memory at a time: asking for the other one releases it. Set the environment variable
+`MAX_LOADED_MODELS=2` to keep both, on a server with enough RAM. Requests for Tag Suggestions are
+computed one at a time; beyond 10 waiting, the API answers 503.
 
 Serving the BERT Model needs neither torch nor transformers; training it does. They are in the
 `train` dependency group, left out of the default install and of the Docker image.
@@ -92,7 +103,8 @@ variable restarts the app). Signing out deletes the browser's cookie; changing
 uv run pytest
 ```
 
-They call the API over HTTP, with a fake GitHub (`tests/fake_github.py`) and no model. GitHub Actions
+They call the API over HTTP, with a fake GitHub (`tests/fake_github.py`) and two tiny models
+(`tests/small_models.py`). GitHub Actions
 runs them at every push (`.github/workflows/tests.yml`).
 
 ## Deploy with Docker (Render)
@@ -119,20 +131,27 @@ API's documentation is at `https://<your-service>.onrender.com/docs`.
 | Docker Build Context Directory | `.` |
 | Health Check Path | `/_stcore/health` |
 
-Render sets `PORT` itself. The **free plan (512 MB) is enough to serve both models**. Measured in
-the image (1.34 GB on disk) limited to 512 MB, both models loaded:
+Render sets `PORT` itself. The **free plan (512 MB) is enough to serve both models**, one in memory
+at a time. Measured in the image (1.35 GB on disk) limited to 512 MB, alternating the models, with the
+test and statistics pages open in a browser:
 
 | | 1 CPU | 0.1 CPU (free plan) |
 | --- | ---: | ---: |
-| Start | 3 s | 34 s |
-| First `/predict` (loads both models) | 0.4 s | 4.6 s |
-| `/predict`, median, both models | 32 ms | 302 ms |
-| First opening of the BERT Model's statistics | 5 s | 66 s |
-| `/predict/batch` | 78 s for 10,000 Titles | 10 s for 100 Titles |
-| Peak RAM over these steps | 438 MB | 414 MB |
+| Start | 2 s | 35 s |
+| Test page, first opening | 2 s | 10 s |
+| Statistics page, first opening | 2 s | 12 s |
+| `/predict` after a change of model | 0.2-0.3 s | 2.4-3.1 s |
+| `/predict`, median, Classic Model / BERT Model | 28 / 30 ms | 205 / 100 ms |
+| `/predict/batch`, 1,000 Titles, Classic Model / BERT Model | 0.2 / 9 s | 1.8 / 103 s |
+| Peak RAM over these steps, file cache included | 452 MB | 456 MB |
+
+The peak also covers the largest batch accepted: 1,000 Titles of 1,000 characters. Nothing was stopped
+and no request failed. These figures are for the default setting; keeping both models in memory
+(`MAX_LOADED_MODELS=2`) was not measured.
 
 The image sets `OPENBLAS_NUM_THREADS=1`: otherwise NumPy starts one thread per core of the host,
-and `/predict` takes 396 ms on 1 CPU. On the free plan, keep batches small.
+and `/predict` took 396 ms on 1 CPU with both models. On the free plan, keep the BERT Model's batches
+small: other predictions wait for them.
 
 To let Administrators sign in, add the [sign-in settings](#sign-in-of-the-administrators). Nobody can
 start a training online: in a container limited to 512 MB, even the Classic Model's ran out of memory
@@ -266,10 +285,12 @@ the old dataset's test split. It remains in the Git history and the `models-v4` 
 | `launcher/Dockerfile` | The app in one Docker image, models included (Render deployment) |
 | `scripts/app.py` | Starts the API and the web app together |
 | `scripts/api.py` | The JSON API (FastAPI); `scripts/auth.py` holds the sign-in and the guard of the admin routes, `scripts/rate_limit.py` the limit on requests for Tag Suggestions |
-| `scripts/download.py` | Downloads the trained models from the release |
+| `scripts/model_store.py` | The models in memory: loads the requested one, releases the other |
+| `scripts/report.py` | The results of a trained model, saved next to it |
+| `scripts/download.py` | Downloads the trained models from the release and measures them |
 | `scripts/` | Data preparation, both models' training, evaluation, and the paths they share (`paths.py`) |
 | `scripts/light_bert.py` | The BERT Model's inference in NumPy: tokenizer, encoder and file format |
 | `ui/` | The web app (Streamlit): one file per page, `api_client.py` for its calls to the API |
 | `tests/` | The automatic tests, through the HTTP API |
 | `data/stackoverflow_posts.csv`, `data/stackoverflow_questions.csv` | The old and new raw datasets; `scripts/paths.py` chooses which one is used (today the new one) and the prepared split is written next to them |
-| `models/` | The downloaded or trained models (git-ignored) |
+| `models/` | The downloaded or trained models and their reports (git-ignored) |

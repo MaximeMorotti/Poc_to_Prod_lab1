@@ -1,29 +1,74 @@
-"""Test page: the top 5 Tags of every present model, for one Title or for a CSV of Titles (batch mode),
-at each model's Confidence Threshold or at one the user chooses."""
+"""Test page (home): the Author chooses a model from its results, then gets its top 5 Tags for one Title
+or for a CSV of Titles (batch mode), at the model's Confidence Threshold or at one they choose."""
 
 import csv
 import io
+from datetime import datetime
 
 import pandas as pd
 import streamlit as st
 
 import api_client as api
 
-MAX_BATCH_TITLES = 10_000  # the API's limit per /predict/batch request
+MAX_BATCH_TITLES = 1_000  # the API's limit per /predict/batch request
 PREVIEW_ROWS = 5
 TOP_TAGS = 5
 
 st.title("Stack Overflow Tag Suggestion")
+
+# ---------------------------------------------------------------- choice of the model
+
+
+def pct(value: float | None) -> str:
+    return "-" if value is None else f"{value:.1%}"
+
+
+def results_card(model: dict) -> None:
+    """A model's results on the test split, from the report saved with it."""
+    with st.container(border=True):
+        st.subheader(model["name"])
+        if model["status"] != "present":
+            st.caption("Indisponible sur ce serveur.")
+            return
+        precision, coverage = st.columns(2)
+        precision.metric("Précision", pct(model["precision"]), help="Part des tags suggérés qui sont corrects (test)")
+        coverage.metric("Coverage", pct(model["coverage"]), help="Part des questions qui reçoivent au moins un tag (test)")
+        trained = model["trained_at"]
+        date = datetime.fromisoformat(trained).strftime("%d/%m/%Y") if trained else "date inconnue"
+        st.caption(f"Precision Target : {model['precision_target']:.0%} · Entraîné le : {date}")
+
+
+try:
+    models = api.models()
+except api.ApiError as error:
+    st.error(f"**Erreur :** {error}")
+    st.stop()
+for card, model in zip(st.columns(len(models)), models.values()):
+    with card:
+        results_card(model)
+present = [key for key, model in models.items() if model["status"] == "present"]
+if not present:
+    st.info(api.NO_MODEL)
+    st.stop()
+chosen = st.radio(
+    "Modèle", present, format_func=lambda key: models[key]["name"], horizontal=True,
+    help="Seul le modèle choisi répond. Après un changement de modèle, la première requête prend quelques secondes.",
+)
+if models[chosen]["precision_target"] < max(model["precision_target"] for model in models.values()):
+    st.caption(
+        f"Le {models[chosen]['name']} vise une précision plus basse ({models[chosen]['precision_target']:.0%}) : "
+        "ses suggestions sont moins sûres."
+    )
 
 # ---------------------------------------------------------------- Confidence Threshold
 
 with st.container(border=True):
     custom = st.toggle(
         "Choisir mon propre Confidence Threshold",
-        help="Désactivé : chaque modèle utilise le Confidence Threshold choisi à son entraînement.",
+        help="Désactivé : le modèle utilise le Confidence Threshold choisi à son entraînement.",
     )
     threshold = st.slider(
-        "Confidence Threshold (appliqué à tous les modèles)",
+        "Confidence Threshold",
         min_value=0.0,
         max_value=1.0,
         value=0.5,
@@ -40,14 +85,6 @@ def threshold_caption(model: dict) -> str:
     return f"Confidence Threshold choisi : {model['threshold']:.3f} (celui du modèle : {model['model_threshold']:.3f})"
 
 
-def keep_present(models: list[dict]) -> list[dict]:
-    """The models that answered; without any, how to get them is shown instead."""
-    models = [model for model in models if not model["missing"]]
-    if not models:
-        st.info(api.NO_MODEL)
-    return models
-
-
 single, batch = st.tabs(["Une question", "Batch (fichier CSV)"])
 
 # ---------------------------------------------------------------- one Title
@@ -59,21 +96,19 @@ with single:
 
     if submitted and title.strip():
         try:
-            with st.spinner("Calcul... (la première requête charge les modèles)"):
-                models = api.predict(title.strip(), threshold)
+            with st.spinner("Calcul... (la première requête charge le modèle)"):
+                model = api.predict(title.strip(), chosen, threshold)
         except api.ApiError as error:
             st.error(f"**Erreur :** {error}")
         else:
-            models = keep_present(models)
-            for column, model in zip(st.columns(len(models) or 1), models):
-                with column, st.container(border=True):
-                    st.subheader(model["name"])
-                    st.caption(threshold_caption(model))
-                    for tag in model["tags"]:
-                        text = f"`{tag['tag']}` {tag['score']:.1%}"
-                        if not tag["suggested"]:
-                            text = f":gray[{tag['tag']} {tag['score']:.1%} — sous le threshold]"
-                        st.progress(tag["score"], text=text)
+            with st.container(border=True):
+                st.subheader(model["name"])
+                st.caption(threshold_caption(model))
+                for tag in model["tags"]:
+                    text = f"`{tag['tag']}` {tag['score']:.1%}"
+                    if not tag["suggested"]:
+                        text = f":gray[{tag['tag']} {tag['score']:.1%} — sous le threshold]"
+                    st.progress(tag["score"], text=text)
 
     st.caption("Les tags grisés sont dans le top 5 mais sous le Confidence Threshold (non suggérés).")
 
@@ -105,17 +140,13 @@ def default_column(columns: list[str]) -> int:
     return 0
 
 
-def results_table(data: pd.DataFrame, models: list[dict]) -> pd.DataFrame:
-    """The uploaded rows, plus for each model its suggested Tags and its top 5 Tags with their scores."""
-    result = data.copy()
-    for model in models:
-        key = model["key"]
-        result[f"{key}_suggested_tags"] = [
-            ";".join(tag["tag"] for tag in row if tag["suggested"]) for row in model["rows"]
-        ]
-        for i in range(TOP_TAGS):
-            result[f"{key}_tag_{i + 1}"] = [row[i]["tag"] if i < len(row) else "" for row in model["rows"]]
-            result[f"{key}_score_{i + 1}"] = [round(row[i]["score"], 4) if i < len(row) else None for row in model["rows"]]
+def results_table(data: pd.DataFrame, model: dict) -> pd.DataFrame:
+    """The uploaded rows, plus the model's suggested Tags and its top 5 Tags with their scores."""
+    result, key = data.copy(), model["key"]
+    result[f"{key}_suggested_tags"] = [";".join(tag["tag"] for tag in row if tag["suggested"]) for row in model["rows"]]
+    for i in range(TOP_TAGS):
+        result[f"{key}_tag_{i + 1}"] = [row[i]["tag"] if i < len(row) else "" for row in model["rows"]]
+        result[f"{key}_score_{i + 1}"] = [round(row[i]["score"], 4) if i < len(row) else None for row in model["rows"]]
     return result
 
 
@@ -162,21 +193,19 @@ with batch:
                 st.error(f"Trop de questions : {MAX_BATCH_TITLES} au maximum par fichier.")
             elif titles:
                 # Kept across reruns (the download button reruns the page) as long as nothing changed.
-                signature = (upload.file_id, column, threshold)
+                signature = (upload.file_id, column, chosen, threshold)
                 if st.button(f"Suggérer les tags pour {len(titles)} questions", type="primary"):
                     try:
                         with st.spinner("Calcul..."):
-                            models = api.predict_batch(titles, threshold)
+                            model = api.predict_batch(titles, chosen, threshold)
                     except api.ApiError as error:
                         st.error(f"**Erreur :** {error}")
                     else:
-                        st.session_state.pop("batch", None)
-                        if models := keep_present(models):
-                            st.session_state.batch = (signature, titles, models, results_table(data, models))
+                        st.session_state.batch = (signature, titles, model, results_table(data, model))
 
                 stored = st.session_state.get("batch")
                 if stored and stored[0] == signature:
-                    _, titles, models, result = stored
+                    _, titles, model, result = stored
                     st.download_button(
                         "Télécharger les résultats (CSV)",
                         result.to_csv(index=False).encode("utf-8-sig"),
@@ -184,12 +213,11 @@ with batch:
                         mime="text/csv",
                         icon=":material/download:",
                     )
-                    for model in models:
-                        st.subheader(model["name"])
-                        st.caption(threshold_caption(model) + f" — {PREVIEW_ROWS} premières lignes sur {len(titles)}")
-                        st.dataframe(preview(titles, model), hide_index=True, width="stretch")
+                    st.subheader(model["name"])
+                    st.caption(threshold_caption(model) + f" — {PREVIEW_ROWS} premières lignes sur {len(titles)}")
+                    st.dataframe(preview(titles, model), hide_index=True, width="stretch")
                     st.caption(
-                        "En gris : dans le top 5 mais sous le Confidence Threshold. Le CSV contient, pour chaque "
-                        "modèle, les tags suggérés (`<modèle>_suggested_tags`, séparés par `;`) et le top 5 avec "
-                        "les scores (`<modèle>_tag_1..5`, `<modèle>_score_1..5`)."
+                        "En gris : dans le top 5 mais sous le Confidence Threshold. Le CSV contient les tags "
+                        f"suggérés (`{model['key']}_suggested_tags`, séparés par `;`) et le top 5 avec les scores "
+                        f"(`{model['key']}_tag_1..5`, `{model['key']}_score_1..5`)."
                     )

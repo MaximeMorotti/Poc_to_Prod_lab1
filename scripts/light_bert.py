@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 from scipy.special import erf, expit
 
+from paths import MODEL_NAMES
 from suggestion import TrainedModel
 
 MAX_TITLE_TOKENS = 32
@@ -170,7 +171,7 @@ def load_light_bert(path: Path) -> TrainedModel:
         return np.concatenate(batches) if batches else np.empty((0, len(settings["tag_vocabulary"])))
 
     return TrainedModel(
-        name="BERT Model",
+        name=MODEL_NAMES["bert"],
         tag_vocabulary=settings["tag_vocabulary"],
         confidence_threshold=settings["confidence_threshold"],
         score=score,

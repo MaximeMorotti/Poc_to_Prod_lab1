@@ -36,7 +36,7 @@ COPY ui/ ui/
 COPY .streamlit/ .streamlit/
 COPY launcher/Caddyfile launcher/
 # The raw dataset scripts/paths.py chooses (DATASET = "new"). If it changes, copy the files it
-# names here and in .dockerignore, or the statistics page fails.
+# names here and in .dockerignore, or the build fails: the models' results are measured on it.
 COPY data/stackoverflow_questions.csv data/
 
 ARG MODELS="classic bert"

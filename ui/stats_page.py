@@ -1,4 +1,6 @@
-"""Statistics page: each present model's metrics on validation and test, its training report and charts."""
+"""Statistics page: each present model's report (metrics on validation and test, training, charts).
+
+Everything comes from the report saved with the model: opening this page loads no model."""
 
 from datetime import datetime
 
@@ -8,7 +10,6 @@ import streamlit as st
 
 import api_client as api
 
-NAMES = {"classic": "Classic Model", "bert": "BERT Model"}
 COLORS = {"Précision": "#257de0", "Coverage": "#f47230", "Train loss": "#6a4ce2", "Coverage validation": "#f47230"}
 SETTING_LABELS = {
     "features": "Features", "classifier": "Classifieur", "C": "Régularisation C", "class_weight": "Poids des classes",
@@ -72,7 +73,7 @@ def kpis(s: dict) -> None:
     columns[0].metric("Confidence Threshold", f"{s['threshold']:.4f}", help="Réglé sur validation")
     for column, label, metric in ((columns[1], "Précision (test)", "precision"), (columns[2], "Coverage (test)", "coverage")):
         column.metric(label, pct(test[metric]))
-        reached = test[metric] >= targets[metric]
+        reached = test[metric] is not None and test[metric] >= targets[metric]
         column.markdown(f":{'green' if reached else 'red'}[{'✓ objectif atteint' if reached else '✗ objectif manqué'} "
                         f"({pct(targets[metric])})]")
     columns[3].metric("Recall (test)", pct(test["recall"]), help="Part des tags vrais retrouvés")
@@ -98,8 +99,7 @@ def training_info(report: dict | None) -> None:
     if not report or not report.get("trained_at"):
         best = f" Meilleure epoch enregistrée : **{report['best_epoch']}**." if report and report.get("best_epoch") else ""
         st.caption(
-            "Pas d'historique d'entraînement : modèle téléchargé depuis la release GitHub (ou entraîné avec une "
-            "version antérieure de l'app). Entraînez-le sur votre machine pour voir sa durée et ses réglages." + best
+            "Pas d'historique d'entraînement : ce modèle a été entraîné avec une version antérieure de l'app." + best
         )
         return
     rows = {
@@ -174,17 +174,13 @@ def threshold_curve(s: dict) -> None:
                     width="stretch")
 
 
-def show_model(key: str) -> None:
+def show_model(key: str, name: str) -> None:
     with st.container(border=True):
-        st.subheader(NAMES[key])
+        st.subheader(name)
         try:
-            with st.spinner("Calcul..."):
-                s = api.stats(key)
+            s = api.stats(key)
         except api.ApiError as error:
             st.error(f"**Erreur :** {error}")
-            return
-        if s is None:
-            st.info("Pas encore entraîné ni téléchargé.")
             return
         kpis(s)
         metrics_table(s)
@@ -195,16 +191,14 @@ def show_model(key: str) -> None:
 
 st.title("Statistiques des modèles")
 st.caption("Les métriques sont mesurées sur les splits validation et test au Confidence Threshold de chaque modèle, "
-           "que le modèle ait été entraîné sur cette machine ou téléchargé. L'historique d'entraînement n'existe que pour un modèle "
-           "entraîné avec cette version de l'app.")
+           "et lues dans le rapport enregistré avec lui.")
 try:
-    present = api.present_models()
+    present = {key: model for key, model in api.models().items() if model["status"] == "present"}
 except api.ApiError as error:
     st.error(f"**Erreur :** {error}")
 else:
     if not present:
         st.info(api.NO_MODEL)
-    # One after the other: the API measures one model at a time anyway.
-    for key in present:
-        show_model(key)
+    for key, model in present.items():
+        show_model(key, model["name"])
 st.page_link("test_page.py", label="Tester les modèles →", icon="🏷️")

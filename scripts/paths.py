@@ -21,6 +21,7 @@ POSTS_FILE = DATA_DIR / "posts.csv"
 TAG_VOCABULARY_FILE = DATA_DIR / "tag_vocabulary.json"
 
 MODELS_DIR = ROOT / "models"
+MODEL_NAMES = {"classic": "Classic Model", "bert": "BERT Model"}
 # The single file each model is saved as, by model name.
 MODEL_FILES = {"classic": MODELS_DIR / "classic_model.joblib", "bert": MODELS_DIR / "bert_model.npz"}
 

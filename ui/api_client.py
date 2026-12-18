@@ -13,7 +13,6 @@ import streamlit as st
 API_URL = os.environ.get("TAG_API_URL", "http://127.0.0.1:8000").rstrip("/")
 PUBLIC_API_URL = os.environ.get("TAG_PUBLIC_API_URL", API_URL)
 SESSION_COOKIE = "tag_session"  # auth.SESSION_COOKIE: set by the API, read here because the browser shares it
-MODEL_KEYS = ("classic", "bert")
 
 NO_MODEL = "Aucun modèle présent. Téléchargez-les avec `uv run scripts/download.py classic bert`."
 
@@ -57,28 +56,25 @@ def admin_login() -> str | None:
     return None if response.status_code == 401 else _json(response)["login"]
 
 
-def present_models() -> list[str]:
-    """The keys of the models present on the API's side, in display order."""
-    models = _json(_call("GET", "/api/models", timeout=5))
-    return [key for key in MODEL_KEYS if models[key] == "present"]
+def models() -> dict[str, dict]:
+    """Every model by key, in display order: name, status, Precision Target, results on test, training date."""
+    return _json(_call("GET", "/api/models", timeout=5))
 
 
-def stats(key: str) -> dict | None:
-    """The model's metrics, threshold curve and training report; None if it is not trained or downloaded."""
-    response = _call("GET", f"/api/stats/{key}", timeout=600)  # first call scores the validation and test splits: minutes on CPU
-    if response.status_code == 404:
-        return None
-    return _json(response)
+def stats(key: str) -> dict:
+    """The report saved with the model: metrics, threshold curve and training."""
+    return _json(_call("GET", f"/api/stats/{key}", timeout=30))
 
 
-def predict(title: str, threshold: float | None = None) -> list[dict]:
-    """Each model's top 5 Tags for the Title, with their scores. `threshold` replaces each
-    model's Confidence Threshold (None: the model's own)."""
-    body = {"title": title, "threshold": threshold}
-    return _json(_call("POST", "/predict", json=body, timeout=300))  # the first call loads the models
+def predict(title: str, model: str, threshold: float | None = None) -> dict:
+    """The model's top 5 Tags for the Title ('tags'), with their scores. `threshold` replaces its
+    Confidence Threshold (None: the model's own)."""
+    body = {"title": title, "model": model, "threshold": threshold}
+    # The request may load the model, and waits for its turn behind the other visitors' batches.
+    return _json(_call("POST", "/predict", json=body, timeout=300))
 
 
-def predict_batch(titles: list[str], threshold: float | None = None) -> list[dict]:
-    """Each model's top 5 Tags for every Title ('rows', in the same order)."""
-    body = {"titles": titles, "threshold": threshold}
-    return _json(_call("POST", "/predict/batch", json=body, timeout=3600))  # BERT on CPU: minutes
+def predict_batch(titles: list[str], model: str, threshold: float | None = None) -> dict:
+    """The model's top 5 Tags for every Title ('rows', in the same order)."""
+    body = {"titles": titles, "model": model, "threshold": threshold}
+    return _json(_call("POST", "/predict/batch", json=body, timeout=1800))  # the BERT Model on 0.1 CPU: minutes

@@ -3,7 +3,8 @@
 Usage: uv run scripts/download.py classic bert
   (the Docker image does this at build time; a running app then loads the new model by itself)
 
-A model is replaced only once the new one is complete.
+A model is replaced only once the new one is complete. Its results are then measured (report.py):
+the app shows them without loading the model.
 """
 
 import argparse
@@ -13,6 +14,8 @@ import zipfile
 from pathlib import Path
 
 from paths import MODEL_FILES, MODELS_DIR
+from predict import MODELS
+from report import write_report
 
 # The trained models, published as one zip per model holding models/<file or folder>.
 MODELS_RELEASE = "https://github.com/MaximeMorotti/Poc_to_Prod_lab1/releases/download/models-v5"
@@ -73,6 +76,7 @@ def main() -> None:
     for key in parser.parse_args().models:
         print(f"{key}: downloading...", flush=True)
         download(key)
+        write_report(key, MODELS[key]())
         print(f"{key}: saved to {MODEL_FILES[key]}", flush=True)
 
 

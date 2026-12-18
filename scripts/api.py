@@ -1,15 +1,13 @@
-"""The JSON API (FastAPI): Tag Suggestions of the present models, their metrics, and the Administrators'
-sign-in (auth.py). It neither trains nor downloads models, and serves no page: the web app is the
-Streamlit app in ui/, which calls this API.
+"""The JSON API (FastAPI): Tag Suggestions of the model the Author chose, each model's results, and
+the Administrators' sign-in (auth.py). It neither trains nor downloads models, and serves no page:
+the web app is the Streamlit app in ui/, which calls this API.
 
 Usage: uv run scripts/api.py   then the API answers on http://127.0.0.1:8000
   (scripts/app.py starts it together with the Streamlit app; the launchers use that)
   /docs  every endpoint, documented and testable (FastAPI / OpenAPI)
 """
 
-import threading
-from dataclasses import asdict
-from typing import Literal
+from typing import Annotated, Literal
 
 import numpy as np
 import uvicorn
@@ -20,11 +18,11 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException
 
 from auth import admin_router, auth_router
-from evaluation import COVERAGE_TARGET, PRECISION_TARGETS, evaluate, threshold_curve
-from paths import MODEL_FILES, POSTS_FILE, model_presence
-from predict import MODELS
-from prepare_data import load_split, prepare
+from evaluation import PRECISION_TARGETS
+from model_store import ModelStore, ModelUnavailable, TooManyWaiting
+from paths import MODEL_NAMES, model_presence
 from rate_limit import RateLimit
+from report import read_report
 from suggestion import MAX_SUGGESTED_TAGS, TrainedModel
 
 HOST, PORT = "127.0.0.1", 8000
@@ -32,34 +30,7 @@ URL = f"http://{HOST}:{PORT}"
 
 # ---------------------------------------------------------------- models
 
-_loaded: dict[str, tuple[float, TrainedModel]] = {}  # key -> (saved model's mtime, model)
-_load_lock = threading.Lock()
-
-
-def loaded_model(key: str) -> TrainedModel | None:
-    """The saved model, reloaded when a training or a download (from the command line) saved a new one.
-
-    While a script is replacing the model files they can be briefly missing or incomplete: the
-    previously loaded model keeps answering until the new one loads. Without a previous one, an
-    incomplete model (files missing or empty) counts as missing: the other models still answer.
-    """
-    with _load_lock:
-        previous = _loaded.get(key)
-        if model_presence(key) != "present":
-            return previous[1] if previous else None
-        try:
-            mtime = MODEL_FILES[key].stat().st_mtime
-        except FileNotFoundError:
-            return previous[1] if previous else None
-        if previous and previous[0] == mtime:
-            return previous[1]
-        try:
-            _loaded[key] = (mtime, MODELS[key]())
-        except Exception:
-            if previous:
-                return previous[1]
-            raise
-        return _loaded[key][1]
+store = ModelStore()
 
 
 def top_tags(model: TrainedModel, titles: list[str], threshold: float) -> list[list[dict]]:
@@ -73,113 +44,87 @@ def top_tags(model: TrainedModel, titles: list[str], threshold: float) -> list[l
     return rows
 
 
-def suggestions(titles: list[str], threshold: float | None) -> list[dict]:
-    """For each model: its name, the threshold applied (the user's, else the model's) and the
-    top Tags of every Title. A model not trained or downloaded yet is flagged missing."""
-    results = []
-    for key in MODELS:
-        model = loaded_model(key)
-        if model is None:
-            results.append({"key": key, "name": f"{key} model", "missing": True, "rows": []})
-            continue
-        applied = model.confidence_threshold if threshold is None else threshold
-        results.append(
-            {
+def suggestions(key: str, titles: list[str], threshold: float | None) -> dict:
+    """The model's name, the threshold applied (the Author's, else the model's) and the top Tags of
+    every Title; or the HTTP error that says why there are none."""
+    try:
+        with store.use(key) as model:
+            applied = model.confidence_threshold if threshold is None else threshold
+            return {
                 "key": key,
                 "name": model.name,
                 "threshold": applied,
                 "model_threshold": model.confidence_threshold,
                 "rows": top_tags(model, titles, applied),
             }
-        )
-    return results
-
-
-_statistics: dict[str, tuple[TrainedModel, dict]] = {}  # key -> (model measured, its statistics)
-_statistics_lock = threading.Lock()
-
-
-def statistics(key: str) -> dict | None:
-    """The model's metrics on validation and test, its threshold curve and its training report.
-
-    Measured once per saved model: a new training or download measures the new one.
-    """
-    model = loaded_model(key)
-    if model is None:
-        return None
-    with _statistics_lock:
-        if key in _statistics and _statistics[key][0] is model:
-            return _statistics[key][1]
-        if not POSTS_FILE.exists():  # downloaded models: the split was never prepared
-            prepare()
-        splits = {}
-        for split in ("validation", "test"):
-            titles, true_tags = load_split(split)
-            scores = model.score(titles)
-            splits[split] = asdict(evaluate(scores, true_tags, model.tag_vocabulary, model.confidence_threshold))
-            if split == "validation":
-                curve = threshold_curve(scores, true_tags, model.tag_vocabulary)
-        result = {
-            "name": model.name,
-            "threshold": model.confidence_threshold,
-            "tags": len(model.tag_vocabulary),
-            "targets": {"precision": PRECISION_TARGETS[key], "coverage": COVERAGE_TARGET},
-            "metrics": splits,
-            "threshold_curve": curve,
-            "training": model.training_report,
-        }
-        _statistics[key] = (model, result)
-        return result
+    except (ModelUnavailable, TooManyWaiting) as error:
+        raise HTTPException(503, str(error)) from error
+    except Exception as error:  # noqa: BLE001 - shown to the user
+        raise HTTPException(500, f"Erreur pendant la prédiction : {error}") from error
 
 
 # ---------------------------------------------------------------- API schemas
 
 
-MAX_BATCH_TITLES = 10_000
+MAX_BATCH_TITLES = 1_000  # on the free plan's 0.1 CPU, the BERT Model already takes over a minute
+
+ModelKey = Literal["classic", "bert"]
+# Stack Overflow accepts 150 characters; the margin is for CSV files, the limit for the RAM.
+Title = Annotated[str, Field(max_length=1_000)]
 
 
 class PredictRequest(BaseModel):
-    title: str
-    # Replaces each model's own Confidence Threshold when given.
+    title: Title
+    model: ModelKey = "classic"
+    # Replaces the model's own Confidence Threshold when given.
     threshold: float | None = Field(default=None, ge=0, le=1)
 
-    model_config = {"json_schema_extra": {"examples": [{"title": "How do I parse JSON in C#?"}]}}
+    model_config = {"json_schema_extra": {"examples": [{"title": "How do I parse JSON in C#?", "model": "classic"}]}}
 
 
 class BatchPredictRequest(BaseModel):
-    titles: list[str] = Field(min_length=1, max_length=MAX_BATCH_TITLES)
+    titles: list[Title] = Field(min_length=1, max_length=MAX_BATCH_TITLES)
+    model: ModelKey = "classic"
     threshold: float | None = Field(default=None, ge=0, le=1)
 
     model_config = {
-        "json_schema_extra": {"examples": [{"titles": ["How do I parse JSON in C#?", "pandas groupby sum"], "threshold": 0.3}]}
+        "json_schema_extra": {
+            "examples": [{"titles": ["How do I parse JSON in C#?", "pandas groupby sum"], "model": "bert", "threshold": 0.3}]
+        }
     }
 
 
 class TagScore(BaseModel):
     tag: str
     score: float
-    suggested: bool  # score >= the model's Confidence Threshold
+    suggested: bool  # score >= the threshold applied
 
 
-class ModelSuggestions(BaseModel):
-    key: str
+class Suggestions(BaseModel):
+    key: ModelKey
     name: str
-    missing: bool = False  # the model is not trained or downloaded yet
-    threshold: float | None = None  # the threshold applied: the request's, else the model's
-    model_threshold: float | None = None  # the model's own Confidence Threshold
+    threshold: float  # the threshold applied: the request's, else the model's
+    model_threshold: float  # the model's own Confidence Threshold
+
+
+class TitleSuggestions(Suggestions):
     tags: list[TagScore]  # top 5 by score
 
 
-class BatchModelSuggestions(BaseModel):
-    key: str
-    name: str
-    missing: bool = False
-    threshold: float | None = None
-    model_threshold: float | None = None
+class BatchSuggestions(Suggestions):
     rows: list[list[TagScore]]  # one top 5 per Title, in the request's order
 
 
-ModelKey = Literal["classic", "bert"]
+class ModelSummary(BaseModel):
+    """What an Author needs to choose a model. The results are None without a report."""
+
+    name: str
+    status: Literal["present", "incomplete", "absent"]  # 'incomplete' is an empty file: an interrupted copy
+    loaded: bool  # in memory; otherwise the next request for it loads it first
+    precision_target: float
+    precision: float | None = None  # on the test split, as the Coverage
+    coverage: float | None = None
+    trained_at: str | None = None
 
 
 class ApiError(BaseModel):
@@ -190,8 +135,8 @@ class ApiError(BaseModel):
 
 app = FastAPI(
     title="Stack Overflow Tag Suggestion",
-    description="Suggests Stack Overflow Tags for a question Title with every present model (Classic Model "
-    "and BERT Model). Requests for Tag Suggestions are limited per visitor.",
+    description="Suggests Stack Overflow Tags for a question Title with the model you choose (Classic Model "
+    "or BERT Model). Requests for Tag Suggestions are limited per visitor.",
 )
 app.include_router(auth_router)
 app.include_router(admin_router)
@@ -209,66 +154,81 @@ async def refused_request(request: Request, error: HTTPException) -> JSONRespons
 
 
 # Endpoints are plain `def`, not `async def`: FastAPI runs them in a thread pool, so a slow
-# prediction never blocks the other requests.
+# prediction never blocks the other routes. Predictions wait for their turn (model_store.py).
+PREDICTION_ERRORS = {status: {"model": ApiError} for status in (400, 429, 500, 503)}
+
+
 @app.post(
     "/predict",
-    response_model=list[ModelSuggestions],
-    responses={400: {"model": ApiError}, 429: {"model": ApiError}, 500: {"model": ApiError}},
+    response_model=TitleSuggestions,
+    responses=PREDICTION_ERRORS,
     dependencies=[Depends(RateLimit(per_minute=30))],
     tags=["prediction"],
 )
 def predict(request: PredictRequest):
-    """Top 5 Tags of each model for a question Title, with their scores. The optional `threshold`
-    replaces each model's Confidence Threshold to decide which Tags are suggested."""
+    """The requested model's top 5 Tags for a question Title, with their scores (`model`: the Classic
+    Model by default). The optional `threshold` replaces the model's Confidence Threshold to decide
+    which Tags are suggested."""
     title = request.title.strip()
     if not title:
-        return JSONResponse({"error": "Le Title est vide"}, status_code=400)
-    try:
-        results = suggestions([title], request.threshold)
-    except Exception as error:  # noqa: BLE001 - shown to the user
-        return JSONResponse({"error": f"Erreur pendant la prédiction : {error}"}, status_code=500)
-    for result in results:
-        rows = result.pop("rows")
-        result["tags"] = rows[0] if rows else []
-    return results
+        raise HTTPException(400, "Le Title est vide")
+    result = suggestions(request.model, [title], request.threshold)
+    return {**result, "tags": result["rows"][0]}
 
 
 @app.post(
     "/predict/batch",
-    response_model=list[BatchModelSuggestions],
-    responses={400: {"model": ApiError}, 429: {"model": ApiError}, 500: {"model": ApiError}},
+    response_model=BatchSuggestions,
+    responses=PREDICTION_ERRORS,
     dependencies=[Depends(RateLimit(per_minute=5))],
     tags=["prediction"],
 )
 def predict_batch(request: BatchPredictRequest):
-    """Top 5 Tags of each model for a list of Titles (up to 10 000), scored in one pass per model.
-    The optional `threshold` replaces each model's Confidence Threshold."""
+    """The requested model's top 5 Tags for a list of Titles (up to 1 000), scored in one pass.
+    The optional `threshold` replaces the model's Confidence Threshold."""
     titles = [title.strip() for title in request.titles]
     if not any(titles):
-        return JSONResponse({"error": "Tous les Titles sont vides"}, status_code=400)
-    try:
-        return suggestions(titles, request.threshold)
-    except Exception as error:  # noqa: BLE001 - shown to the user
-        return JSONResponse({"error": f"Erreur pendant la prédiction : {error}"}, status_code=500)
+        raise HTTPException(400, "Tous les Titles sont vides")
+    return suggestions(request.model, titles, request.threshold)
 
 
 @app.get("/api/models", tags=["models"])
-def models() -> dict[ModelKey, Literal["present", "incomplete", "absent"]]:
-    """Whether each model is on the server. 'incomplete' is an empty file: an interrupted copy."""
-    return {key: model_presence(key) for key in MODELS}
+def models() -> dict[ModelKey, ModelSummary]:
+    """Each model's results on the test split, its Precision Target and whether it can answer. Loads no model."""
+    return {key: model_summary(key) for key in MODEL_NAMES}
 
 
-@app.get("/api/stats/{key}", responses={404: {"model": ApiError}, 500: {"model": ApiError}}, tags=["models"])
-def model_stats(key: ModelKey):
-    """A model's metrics on the validation and test splits at its Confidence Threshold, precision and
-    Coverage at other thresholds (validation), and what its training recorded."""
-    try:
-        result = statistics(key)
-    except Exception as error:  # noqa: BLE001 - shown to the user
-        return JSONResponse({"error": f"Erreur pendant le calcul des statistiques : {error}"}, status_code=500)
-    if result is None:
-        return JSONResponse({"error": "Modèle pas encore entraîné ni téléchargé"}, status_code=404)
-    return result
+def model_summary(key: str) -> ModelSummary:
+    status = model_presence(key)
+    report = read_report(key) if status == "present" else None
+    results = {}
+    if report:
+        test = report["metrics"]["test"]
+        results = {
+            "precision": test["precision"],
+            "coverage": test["coverage"],
+            "trained_at": (report["training"] or {}).get("trained_at"),
+        }
+    return ModelSummary(
+        name=MODEL_NAMES[key],
+        status=status,
+        loaded=store.is_loaded(key),
+        precision_target=PRECISION_TARGETS[key],
+        **results,
+    )
+
+
+@app.get("/api/stats/{key}", responses={404: {"model": ApiError}}, tags=["models"])
+def model_stats(key: ModelKey) -> dict:
+    """The report saved with the model: its metrics on the validation and test splits at its
+    Confidence Threshold, precision and Coverage at other thresholds (validation), and its training.
+    Loads no model."""
+    if model_presence(key) != "present":
+        raise HTTPException(404, str(ModelUnavailable(key)))
+    report = read_report(key)
+    if report is None:
+        raise HTTPException(404, f"Pas de rapport pour le {MODEL_NAMES[key]} : `uv run scripts/report.py {key}` le crée")
+    return report
 
 
 if __name__ == "__main__":

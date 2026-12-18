@@ -1,7 +1,8 @@
 """Classic Model: TF-IDF words + character 2-4-grams, one-vs-rest linear SVM with calibrated scores.
 
 Trains on the train split, tunes the Confidence Threshold on the validation split to reach
-the Precision Target, and saves the model with its Confidence Threshold and Tag Vocabulary.
+the Precision Target, and saves the model with its Confidence Threshold and Tag Vocabulary, then
+the report of its results (report.py).
 
 Usage: uv run scripts/train_classic.py
 """
@@ -21,11 +22,10 @@ from sklearn.preprocessing import MultiLabelBinarizer
 from sklearn.svm import LinearSVC
 
 from evaluation import PRECISION_TARGET, tune_confidence_threshold
-from paths import MODEL_FILES, ROOT
+from paths import MODEL_FILES, MODEL_NAMES
 from prepare_data import load_split, load_tag_vocabulary
+from report import write_report
 from suggestion import TrainedModel
-
-CLASSIC_MODEL_FILE = MODEL_FILES["classic"]
 
 # Words may contain and start with symbols used by Tags (c#, c++, .net, asp.net-mvc),
 # but a trailing sentence dot is not part of the word.
@@ -85,11 +85,11 @@ def classic_scorer(pipeline) -> Callable[[list[str]], np.ndarray]:
 
 
 def load_classic_model() -> TrainedModel:
-    if not CLASSIC_MODEL_FILE.exists():
-        raise SystemExit(f"{CLASSIC_MODEL_FILE.relative_to(ROOT)} not found: run `uv run scripts/train_classic.py` first")
-    model = joblib.load(CLASSIC_MODEL_FILE)
+    if not MODEL_FILES["classic"].exists():
+        raise SystemExit("Classic Model not found: run `uv run scripts/train_classic.py` first")
+    model = joblib.load(MODEL_FILES["classic"])
     return TrainedModel(
-        name="Classic Model",
+        name=MODEL_NAMES["classic"],
         tag_vocabulary=model["tag_vocabulary"],
         confidence_threshold=model["confidence_threshold"],
         score=classic_scorer(model["pipeline"]),
@@ -139,9 +139,11 @@ def train() -> None:
         },
     }
 
-    CLASSIC_MODEL_FILE.parent.mkdir(exist_ok=True)
-    joblib.dump(model, CLASSIC_MODEL_FILE)
-    print(f"Saved {CLASSIC_MODEL_FILE.relative_to(ROOT)}")
+    path = MODEL_FILES["classic"]
+    path.parent.mkdir(exist_ok=True)
+    joblib.dump(model, path)
+    write_report("classic", load_classic_model())
+    print(f"Saved {path} and its report")
 
 
 if __name__ == "__main__":

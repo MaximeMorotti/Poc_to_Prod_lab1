@@ -88,7 +88,7 @@ def test_an_expired_session_is_refused(client, fake_github, later):
 
 @pytest.mark.parametrize("name", ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "SESSION_SECRET", "ADMIN_ALLOWLIST"])
 @pytest.mark.parametrize("value", [None, "", " "])
-def test_a_missing_setting_closes_the_admin_routes_only(client, fake_github, monkeypatch, name, value):
+def test_a_missing_setting_closes_the_admin_routes_only(client, small_models, fake_github, monkeypatch, name, value):
     sign_in(client, fake_github)
     if value is None:
         monkeypatch.delenv(name)

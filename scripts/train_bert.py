@@ -30,6 +30,7 @@ from evaluation import TUNING_PRECISION, evaluate, tune_confidence_threshold
 from light_bert import WordPieceTokenizer, load_light_bert, save_light_bert
 from paths import MODEL_FILES
 from prepare_data import load_split, load_tag_vocabulary
+from report import write_report
 
 ENCODER = "sentence-transformers/paraphrase-MiniLM-L3-v2"
 FREQUENT_TOKENS = 12_000  # BERT's token ids are roughly sorted by frequency
@@ -233,6 +234,7 @@ def train() -> Path:
     settings["confidence_threshold"] = tune_confidence_threshold(scores, validation_tags, tag_vocabulary, precision)
     save_light_bert(staging, weights, settings)
     staging.replace(path)
+    write_report("bert", load_light_bert(path))
     print(f"Best epoch {epoch}, Confidence Threshold {settings['confidence_threshold']:.4f}")
     print(f"Saved {path} ({path.stat().st_size / 2**20:.1f} MB)")
     return path
