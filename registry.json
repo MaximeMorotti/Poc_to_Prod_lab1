@@ -1,1 +1,43 @@
-{"versions": {}, "models": {}}
+{
+  "versions": {
+    "classic-20261214-161351": {
+      "id": "classic-20261214-161351",
+      "model": "classic",
+      "trained_at": "2026-12-14T16:13:51+01:00",
+      "threshold": 0.5451084158213568,
+      "metrics": {
+        "validation": {
+          "precision": 0.8518518518518519,
+          "coverage": 0.4568245125348189,
+          "recall": 0.2893081761006289,
+          "n_posts": 359,
+          "n_suggested_tags": 216
+        },
+        "test": {
+          "precision": 0.875,
+          "coverage": 0.4373259052924791,
+          "recall": 0.2898089171974522,
+          "n_posts": 359,
+          "n_suggested_tags": 208
+        }
+      },
+      "file": {
+        "name": "classic_model.joblib",
+        "sha256": "99662cf8698f43053f1690107c1824fbccd01576bc08cb34eec5c308e7146397",
+        "bytes": 50862238
+      },
+      "report": {
+        "name": "classic_model.report.json",
+        "sha256": "2329a0e4e46264f32e2505859436eef91c39de2a9a79243ba923460ef5d6acc7",
+        "bytes": 19769
+      }
+    }
+  },
+  "models": {
+    "classic": {
+      "published": "classic-20261214-161351",
+      "previous": null
+    }
+  },
+  "changes": 1
+}
