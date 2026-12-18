@@ -1,5 +1,5 @@
-"""Admin page: sign-in with GitHub, then the Model Versions: compare the Candidates with the Published
-Version, publish one, or go back to the previous version. The API decides who is an Administrator and
+"""Admin page: sign-in with GitHub, then the trainings (start one, see the last ones) and the Model
+Versions: compare the Candidates with the Published Version, publish one, or go back to the previous version. The API decides who is an Administrator and
 checks every change; this page only shows them."""
 
 from datetime import datetime
@@ -49,10 +49,10 @@ def comparison(model: dict) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def change(action, *args, done: str) -> None:
+def change(action, *args, done: str, doing: str = "Vérification et mise en service...") -> None:
     """Ask the API for the change, then show the page again with its result."""
     try:
-        with st.spinner("Vérification et mise en service..."):
+        with st.spinner(doing):
             action(*args)
     except api.ApiError as error:
         st.session_state.admin_message = ("error", str(error))
@@ -96,11 +96,14 @@ def model_versions(key: str, model: dict) -> None:
                 change(api.roll_back, previous, done=f"Retour à la version {previous}.")
 
 
-def versions_section() -> None:
-    st.header("Versions des modèles")
+def message_of_last_change() -> None:
     if "admin_message" in st.session_state:
         kind, text = st.session_state.pop("admin_message")
         (st.success if kind == "success" else st.error)(text)
+
+
+def versions_section() -> None:
+    st.header("Versions des modèles")
     try:
         state = api.registry()
     except api.ApiError as error:
@@ -110,6 +113,48 @@ def versions_section() -> None:
         st.warning(f"{state['problem']}. Dernier état connu :")
     for key, model in state["models"].items():
         model_versions(key, model)
+
+
+# ---------------------------------------------------------------- trainings
+
+MODEL_CHOICES = {"Classic Model": ["classic"], "BERT Model": ["bert"], "Les deux": ["classic", "bert"]}
+TRAINING_STATES = {"running": "⏳ En cours", "succeeded": "✓ Réussi", "failed": "✗ Échec"}
+
+
+def trainings_section() -> None:
+    st.header("Entraînements")
+    st.caption("GitHub Actions entraîne et évalue. Chaque modèle entraîné devient un Candidate : rien n'est publié.")
+    chosen = st.radio("Modèle à entraîner", list(MODEL_CHOICES), horizontal=True)
+    start, refresh = st.columns(2)
+    if start.button("Lancer l'entraînement", type="primary"):
+        change(
+            api.train, MODEL_CHOICES[chosen],
+            done=f"Entraînement demandé ({chosen}). Il apparaît dans la liste après quelques secondes : actualisez.",
+            doing="Demande à GitHub...",
+        )  # fmt: skip
+    refresh.button("Actualiser")  # any click shows the page again, with the state read again
+    try:
+        trainings = api.trainings()
+    except api.ApiError as error:
+        st.warning(str(error))
+        return
+    if not trainings:
+        st.info("Aucun entraînement pour le moment.")
+        return
+    names = {key: name for name, keys in MODEL_CHOICES.items() for key in keys if len(keys) == 1}
+    rows = [
+        {
+            "Modèles": ", ".join(names[key] for key in training["models"]) or "-",
+            "État": TRAINING_STATES[training["state"]],
+            "Lancé le (UTC)": datetime.fromisoformat(training["started_at"]).strftime("%d/%m/%Y %H:%M"),
+            "Exécution": training["url"],
+        }
+        for training in trainings
+    ]
+    link = st.column_config.LinkColumn(display_text="Voir sur GitHub")
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", column_config={"Exécution": link})
+    if any(len(training["models"]) > 1 and training["state"] == "failed" for training in trainings):
+        st.caption("Quand un des deux modèles échoue, l'autre devient quand même un Candidate.")
 
 
 # ---------------------------------------------------------------- page
@@ -131,4 +176,6 @@ else:
     else:
         st.success(f"Connecté en tant que **{login}**.")
         same_tab_link("Se déconnecter", SIGN_OUT_URL)
+        message_of_last_change()
+        trainings_section()
         versions_section()

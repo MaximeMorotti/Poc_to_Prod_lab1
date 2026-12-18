@@ -59,7 +59,7 @@ def _call(method: str, url: str, token: str | None, *, timeout: float = TIMEOUT,
         if answer.status_code == 409:
             raise Conflict("409")
         answer.raise_for_status()
-        return answer.json()
+        return answer.json() if answer.content else {}
     except requests.HTTPError as error:
         raise GitHubError(f"HTTP {error.response.status_code}") from error
     except requests.RequestException as error:
@@ -79,6 +79,20 @@ def write_file(repository: str, branch: str, path: str, content: bytes, revision
     """Commit the file; raises Conflict if it is no longer at this revision."""
     body = {"message": message, "content": base64.b64encode(content).decode(), "sha": revision, "branch": branch}
     _call("PUT", f"{API_URL}/repos/{repository}/contents/{path}", token, json=body)
+
+
+# ---------------------------------------------------------------- workflows
+
+
+def start_workflow(repository: str, workflow: str, branch: str, inputs: dict[str, str], token: str) -> None:
+    body = {"ref": branch, "inputs": inputs}
+    _call("POST", f"{API_URL}/repos/{repository}/actions/workflows/{workflow}/dispatches", token, json=body)
+
+
+def workflow_runs(repository: str, workflow: str, count: int, token: str | None) -> list[dict]:
+    """The workflow's last runs, the most recent first."""
+    url = f"{API_URL}/repos/{repository}/actions/workflows/{workflow}/runs"
+    return _call("GET", url, token, params={"per_page": count})["workflow_runs"]
 
 
 # ---------------------------------------------------------------- releases

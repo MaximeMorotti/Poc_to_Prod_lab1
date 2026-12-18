@@ -22,6 +22,7 @@ MAX_TITLE_TOKENS = 32
 SCORING_BATCH_SIZE = 64
 LAYER_NORM_EPS = 1e-12
 SQRT_2 = np.float32(np.sqrt(2))
+MAX_SCORE_DRIFT = 0.02  # accepted between these scores and those of the torch model it was trained as
 MAX_WORD_LENGTH = 100  # longer words become [UNK], as in BERT's own tokenizer
 
 

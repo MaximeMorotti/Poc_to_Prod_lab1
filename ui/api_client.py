@@ -76,6 +76,16 @@ def roll_back(version: str) -> dict:
     return _json(_admin_call("POST", "/api/admin/rollback", json={"version": version}, timeout=300))
 
 
+def trainings() -> list[dict]:
+    """The last trainings, the most recent first: models, state, start and link to the run."""
+    return _json(_admin_call("GET", "/api/admin/trainings", timeout=30))
+
+
+def train(models: list[str]) -> None:
+    """Start a training of these models on GitHub Actions."""
+    _json(_admin_call("POST", "/api/admin/trainings", json={"models": models}, timeout=30))
+
+
 def download_url(key: str) -> str:
     """Where the visitor's browser downloads the model's Published Version."""
     return f"{PUBLIC_API_URL}/api/models/{key}/download"

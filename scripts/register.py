@@ -1,5 +1,9 @@
 """Turn the model trained on this machine into a Model Version: its file and its report become a
-GitHub release, and the registry lists it as a Candidate.
+GitHub release, and the registry lists it as a Candidate. The training CI runs it after each training
+(.github/workflows/train.yml).
+
+A model whose file is too big for the server, or whose NumPy scores are not those of the trained model,
+is refused before anything is sent. One below its Precision Target is kept, and flagged.
 
 Usage: uv run scripts/register.py classic bert
   needs GITHUB_TOKEN (permission Contents, read and write); `gh auth token` gives one
@@ -18,9 +22,14 @@ from pathlib import Path
 
 import github
 import registry as registries
+from evaluation import PRECISION_TARGETS
+from light_bert import MAX_SCORE_DRIFT
 from paths import MODEL_FILES, MODEL_NAMES, fingerprint
-from registry import ModelVersion, StoredFile
+from registry import ChangeRefused, ModelVersion, StoredFile
 from report import read_report, report_file
+
+# About 1.5 times the present files: beyond, measure the RAM of the app again (512 MB on Render).
+MAX_FILE_BYTES = {"classic": 75 * 2**20, "bert": 30 * 2**20}
 
 
 def describe(key: str) -> ModelVersion:
@@ -46,8 +55,23 @@ def _stored(path: Path) -> StoredFile:
     return StoredFile(name=path.name, sha256=fingerprint(path), bytes=path.stat().st_size)
 
 
+def check(version: ModelVersion) -> None:
+    """Refuse a model the server could not serve as it was measured."""
+    limit = MAX_FILE_BYTES[version.model]
+    if version.file.bytes > limit:
+        raise ChangeRefused(f"its file is too big: {version.file.bytes / 2**20:.1f} MB, for {limit / 2**20:.1f} MB at most")
+    if version.model == "bert":
+        drift = read_report("bert")["training"].get("numpy_drift")
+        if drift is None or not drift <= MAX_SCORE_DRIFT:
+            raise ChangeRefused(
+                f"its NumPy scores differ from the torch model's by {'an unknown value' if drift is None else drift}, "
+                f"for {MAX_SCORE_DRIFT} at most"
+            )
+
+
 def register(key: str, publish: bool = False) -> ModelVersion:
     version = describe(key)
+    check(version)
 
     def change(registry: registries.Registry) -> None:
         registries.add(registry, version)
@@ -77,9 +101,15 @@ def main() -> None:
     for key in args.models:
         try:
             version = register(key, args.publish)
-        except (registries.RegistryError, registries.ChangeRefused, github.GitHubError) as error:
+        except (registries.RegistryError, ChangeRefused, github.GitHubError) as error:
             raise SystemExit(f"{MODEL_NAMES[key]}: {error}") from error
+        test, target = version.metrics["test"], PRECISION_TARGETS[key]
         print(f"{version.id}: {'published' if args.publish else 'Candidate'}", flush=True)
+        if version.below_target:
+            precision = "unknown" if test.precision is None else f"{test.precision:.1%}"
+            # ::warning:: shows it at the top of the run's page in GitHub Actions
+            prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") else "WARNING: "
+            print(f"{prefix}{version.id} is below its Precision Target on test: {precision}, for {target:.0%}", flush=True)
 
 
 if __name__ == "__main__":

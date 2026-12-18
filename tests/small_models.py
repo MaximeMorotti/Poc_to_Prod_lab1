@@ -29,7 +29,7 @@ def save_small_classic(confidence_threshold: float = 0.5, day: str = "2026-12-01
     )
 
 
-def save_small_bert() -> None:
+def save_small_bert(**training_results) -> None:
     rng, width = np.random.default_rng(0), 4
     vocabulary = ["[PAD]", "[UNK]", "[CLS]", "[SEP]", "csharp", "pandas", "question"]
     weights = {"words": rng.normal(size=(len(vocabulary), width)), "positions": rng.normal(size=(64, width))}
@@ -41,7 +41,8 @@ def save_small_bert() -> None:
     weights["head.weight"], weights["head.bias"] = rng.normal(size=(width, len(TAGS))), np.zeros(len(TAGS))
     settings = {
         "n_layers": 1, "n_heads": 2, "vocabulary": vocabulary, "tag_vocabulary": TAGS,
-        "confidence_threshold": 0.4, "training_report": training("2026-12-18"),
+        "confidence_threshold": 0.4,
+        "training_report": {**training("2026-12-18"), "numpy_drift": 0.001, **training_results},
     }
     save_light_bert(paths.MODEL_FILES["bert"], weights, settings)
 

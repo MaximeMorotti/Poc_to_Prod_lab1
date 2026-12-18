@@ -44,7 +44,7 @@ web app at an API running elsewhere.
    threshold, and its training history. Everything is read from the report saved with the model, so
    opening the page loads no model.
 3. **Admin page (*Administration*).** Administrators [sign in with GitHub](#sign-in-of-the-administrators)
-   there, then compare each model's Candidates with its Published Version, publish one, or go back to
+   there, then [start a training](#train-from-the-admin-page) and see the state of the last ones, compare each model's Candidates with its Published Version, publish one, or go back to
    the previous version: see [Publish a Model Version](#publish-a-model-version).
 4. **API (<http://127.0.0.1:8000/docs>).** Every endpoint, documented and callable from the
    browser. One visitor may send 30 `/predict` and 5 `/predict/batch` requests per minute, from the web
@@ -110,7 +110,7 @@ Model Version's files (model and report) are in the GitHub release named after i
 | Variable | Value |
 | --- | --- |
 | `MODEL_REGISTRY` | The repository holding the registry: `MaximeMorotti/Poc_to_Prod_lab1`, already set in the Docker image. Empty: the app serves the files of `models/` |
-| `GITHUB_TOKEN` | Needed to publish: a fine-grained token limited to that repository, with the *Contents* permission, read and write. Without it the app only reads the registry |
+| `GITHUB_TOKEN` | Needed to publish: a fine-grained token limited to that repository, with the *Contents* permission, read and write, and to start trainings, *Actions*, read and write. Without it the app only reads the registry |
 
 - **Publish, go back:** buttons on the admin page, or `POST /api/admin/publish` and
   `/api/admin/rollback`. The version is downloaded, checked against its fingerprint and loaded *before*
@@ -122,6 +122,29 @@ Model Version's files (model and report) are in the GitHub release named after i
 - **GitHub unavailable:** the app keeps serving the last known versions; only publishing is refused. It
   reads the registry again at start and every 5 minutes, and repairs its files then. If it restarts on
   Render while GitHub is down, the last known versions are those of the image, built at the last deployment.
+
+### Train from the admin page
+
+An Administrator chooses the Classic Model, the BERT Model or both and clicks *Lancer l'entraînement*
+(`POST /api/admin/trainings`). The app only asks GitHub to run `.github/workflows/train.yml`, with the code
+of `main`: one job per model prepares the Posts, trains, evaluates, then adds the result to the registry as
+a **Candidate**, with its report in its release (metrics on validation and test, settings, history of the
+epochs). Nothing is published. The page lists the last 5 trainings, running, succeeded or failed, with a link to
+their run.
+
+Before adding a Candidate, the job checks it (`scripts/register.py`):
+
+| Check | If it fails |
+| --- | --- |
+| Precision on test, against the model's Precision Target | The Candidate is kept, flagged in the run and on the admin page |
+| File size: 75 MB at most for the Classic Model, 30 MB for the BERT Model | The training fails |
+| NumPy scores of the BERT Model, at most 0.02 away from the torch model's | The training fails |
+
+A training that fails changes neither the registry nor the Published Versions. When both models are trained
+and one fails, the other still becomes a Candidate, and the run is shown as failed.
+
+GitHub starts a workflow by button only if it is on the default branch. On `production-workflow`, pushing a
+change of `train.yml` runs it for both models instead, Candidates included.
 
 Training on your machine creates no Model Version by itself. To make a Candidate of the models in
 `models/` (it creates a public release):
@@ -208,9 +231,9 @@ The image sets `OPENBLAS_NUM_THREADS=1`: otherwise NumPy starts one thread per c
 and `/predict` took 396 ms on 1 CPU with both models. On the free plan, keep the BERT Model's batches
 small: other predictions wait for them.
 
-To let Administrators sign in and publish, add the [sign-in settings](#sign-in-of-the-administrators)
-and [`GITHUB_TOKEN`](#publish-a-model-version). Nobody can
-start a training online: in a container limited to 512 MB, even the Classic Model's ran out of memory
+To let Administrators sign in, train and publish, add the [sign-in settings](#sign-in-of-the-administrators)
+and [`GITHUB_TOKEN`](#publish-a-model-version). No
+training runs on Render, only on GitHub Actions: in a container limited to 512 MB, even the Classic Model's ran out of memory
 and stopped the whole app (issue #12).
 
 Render's disk is wiped at each restart: only the versions baked into the image stay, and the app
@@ -344,6 +367,7 @@ the old dataset's test split. It remains in the Git history and the `models-v4` 
 | `scripts/published.py` | The versions in service: follows the registry, publishes, goes back |
 | `scripts/registry.py`, `scripts/github.py` | The registry and its rules; the calls to GitHub |
 | `scripts/register.py` | Makes a Candidate of a trained model: a release and a line in the registry |
+| `scripts/trainings.py`, `.github/workflows/train.yml` | Starts and lists the trainings; the workflow that runs them on GitHub Actions |
 | `scripts/report.py` | The results of a trained model, saved next to it |
 | `scripts/download.py` | Downloads the Published Versions |
 | `scripts/` | Data preparation, both models' training, evaluation, and the paths they share (`paths.py`) |

@@ -1,6 +1,6 @@
 """The JSON API (FastAPI): Tag Suggestions of the model the Author chose, each model's results and
-file, and for the Administrators the sign-in (auth.py) and the publication of Model Versions
-(published.py). It never trains, and serves no page: the web app is the Streamlit app in ui/, which
+file, and for the Administrators the sign-in (auth.py), the publication of Model Versions
+(published.py) and the trainings (trainings.py), which GitHub runs: the API never trains. It serves no page: the web app is the Streamlit app in ui/, which
 calls this API.
 
 Usage: uv run scripts/api.py   then the API answers on http://127.0.0.1:8000
@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException
 
+import trainings
 from auth import admin_router, auth_router
 from evaluation import PRECISION_TARGETS
 from model_store import ModelUnavailable, TooManyWaiting
@@ -28,6 +29,7 @@ from published import FIRST_SYNC_SECONDS, NO_REGISTRY, PublishedModels, VersionU
 from rate_limit import RateLimit
 from registry import ChangeRefused, ModelVersion, RegistryError, SplitMetrics, UnknownVersion
 from suggestion import MAX_SUGGESTED_TAGS, TrainedModel
+from trainings import Training, TrainingError
 
 HOST, PORT = "127.0.0.1", 8000
 URL = f"http://{HOST}:{PORT}"
@@ -168,6 +170,10 @@ class PublishRequest(BaseModel):
 
 class RollbackRequest(BaseModel):
     version: str  # the previous version, as the caller saw it: refused if it changed since
+
+
+class TrainRequest(BaseModel):
+    models: list[ModelKey] = Field(min_length=1)
 
 
 # ---------------------------------------------------------------- routes
@@ -367,6 +373,25 @@ def publish(request: PublishRequest) -> RegistryState:
 def rollback(request: RollbackRequest) -> RegistryState:
     """Publish the previous version of a model again."""
     return apply_change(published.roll_back, request.version)
+
+
+@admin_router.get("/trainings", responses={503: {"model": ApiError}})
+def recent_trainings() -> list[Training]:
+    """The last trainings, the most recent first, each with a link to its run on GitHub."""
+    try:
+        return trainings.recent()
+    except TrainingError as error:
+        raise HTTPException(503, str(error)) from error
+
+
+@admin_router.post("/trainings", status_code=202, responses={503: {"model": ApiError}})
+def start_training(request: TrainRequest) -> None:
+    """Train one model or both on GitHub Actions. Each result becomes a Candidate: nothing is published.
+    The training appears in the list a few seconds later."""
+    try:
+        trainings.start(request.models)
+    except TrainingError as error:
+        raise HTTPException(503, str(error)) from error
 
 
 app.include_router(auth_router)

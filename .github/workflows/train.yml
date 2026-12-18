@@ -1,0 +1,54 @@
+# Trains the models and adds each result to the registry as a Candidate. Nothing is published here:
+# an Administrator does it from the admin page, which also starts this workflow (scripts/trainings.py).
+name: Train
+run-name: Train ${{ inputs.models || 'classic bert' }}  # the admin page reads the models in it
+
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: Models to train
+        type: choice
+        options: [classic bert, classic, bert]
+        default: classic bert
+  # GitHub only offers the button for a workflow of the default branch. On the working branch, a
+  # change of this file tries it, Candidates included.
+  push:
+    branches: [production-workflow]
+    paths: [.github/workflows/train.yml]
+
+permissions:
+  contents: write  # the release of each Model Version, and the registry
+
+jobs:
+  train:
+    strategy:
+      fail-fast: false  # one model's failure does not lose the other
+      matrix:
+        model: ${{ fromJSON(inputs.models == 'classic' && '["classic"]' || inputs.models == 'bert' && '["bert"]' || '["classic", "bert"]') }}
+    name: ${{ matrix.model }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      TZ: Europe/Paris  # the dates in the versions' names and reports
+      UV_NO_SYNC: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.22"
+          enable-cache: true
+          cache-suffix: ${{ matrix.model }}
+      - run: uv sync --frozen --no-dev ${{ matrix.model == 'bert' && '--group train' || '' }}
+      - name: Prepare the Posts
+        run: uv run scripts/prepare_data.py
+      - name: Train and evaluate
+        run: uv run scripts/train_${{ matrix.model }}.py
+      # The first step that writes anything outside this machine: a failure before it changes nothing.
+      - name: Check, then add the Candidate
+        run: uv run scripts/register.py ${{ matrix.model }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MODEL_REGISTRY: ${{ github.repository }}

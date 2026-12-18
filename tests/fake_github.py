@@ -17,7 +17,8 @@ class FakeGitHub:
 
     It holds one repository: `registry`, the file on the branch of that name, and `releases`, the
     files of each published release. `before_write` is called once, just before the next change of the
-    registry is examined: what somebody else does at the same time.
+    registry is examined: what somebody else does at the same time. `trainings` are the runs of the
+    training workflow, the most recent first; `has_workflow` is whether the default branch has it.
     """
 
     def __init__(self):
@@ -29,6 +30,8 @@ class FakeGitHub:
         self.commits: list[str] = []
         self.releases: dict[str, dict[str, bytes]] = {}
         self.before_write: Callable[[], None] | None = None
+        self.trainings: list[dict] = []
+        self.has_workflow = True
         self._drafts: dict[str, tuple[str, dict[str, bytes]]] = {}
         self._writing = threading.Lock()
         fake = self
@@ -80,11 +83,36 @@ class FakeGitHub:
         if url.path == CONTENTS and parse_qs(url.query)["ref"] == ["registry"]:
             content = base64.encodebytes(self.registry).decode()  # in lines, as GitHub does
             return _answer(request, 200, {"content": content, "sha": self._revision()})
+        if url.path == f"{WORKFLOW}/runs" and self.has_workflow:
+            size = int(parse_qs(url.query)["per_page"][0])
+            return _answer(request, 200, {"total_count": len(self.trainings), "workflow_runs": self.trainings[:size]})
         if url.path.startswith(f"/{REPOSITORY}/releases/download/"):
             release, name = url.path.split("/")[-2:]
             if name in self.releases.get(release, {}):
                 return _send(request, 200, "application/octet-stream", self.releases[release][name])
         return _answer(request, 404, {"message": "Not Found"})
+
+    def _start_training(self, request: BaseHTTPRequestHandler, body: dict) -> None:
+        if not self.has_workflow or not _has_token(request):
+            return _answer(request, 404, {"message": "Not Found"})
+        models = body["inputs"]["models"]
+        if body["ref"] != "main" or models not in ("classic", "bert", "classic bert"):  # the choices of train.yml
+            return _answer(request, 422, {"message": "Unexpected inputs provided"})
+        self.add_training(models, "queued", None)
+        request.send_response(204)  # without a body
+        request.end_headers()
+        return None
+
+    def add_training(self, models: str, status: str, conclusion: str | None) -> None:
+        number = len(self.trainings) + 1
+        self.trainings.insert(0, {
+            "id": number,
+            "display_title": f"Train {models}",
+            "status": status,
+            "conclusion": conclusion,
+            "created_at": f"2026-12-18T10:00:{number:02}Z",
+            "html_url": f"{self.url}/{REPOSITORY}/actions/runs/{number}",
+        })  # fmt: skip
 
     def _revision(self) -> str:
         return hashlib.sha1(self.registry).hexdigest()
@@ -120,6 +148,8 @@ class FakeGitHub:
             number = str(len(self._drafts) + len(self.releases))
             self._drafts[number] = (json.loads(content)["tag_name"], {})
             return _answer(request, 201, {"id": int(number), "upload_url": f"{self.url}/upload/{number}{{?name,label}}"})
+        if url.path == f"{WORKFLOW}/dispatches":
+            return self._start_training(request, json.loads(content))
         if url.path.startswith("/upload/") and _has_token(request):
             self._drafts[url.path.split("/")[-1]][1][parse_qs(url.query)["name"][0]] = content
             return _answer(request, 201, {})
@@ -136,6 +166,7 @@ class FakeGitHub:
 
 
 CONTENTS = f"/repos/{REPOSITORY}/contents/registry.json"
+WORKFLOW = f"/repos/{REPOSITORY}/actions/workflows/train.yml"
 CALLBACK_URL = "http://127.0.0.1:8000/api/auth/callback"  # the one registered in the OAuth app
 
 

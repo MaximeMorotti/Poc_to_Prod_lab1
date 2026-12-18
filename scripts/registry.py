@@ -8,7 +8,8 @@ Settings, environment variables read again at every call:
   MODEL_REGISTRY  the GitHub repository (owner/name) that holds the registry and the Model Versions.
                   Empty: no registry, the app serves the files of models/ (local development)
   GITHUB_TOKEN    needed to change the registry (permission on that repository: Contents, read and
-                  write); also raises GitHub's limit on reads
+                  write) and to start a training (Actions, read and write: see trainings.py); also
+                  raises GitHub's limit on reads
 """
 
 import os
@@ -165,7 +166,7 @@ def token() -> str | None:
 
 def require_token() -> None:
     if not token():
-        raise RegistryError("Le réglage GITHUB_TOKEN manque : le registre ne peut pas être modifié")
+        raise RegistryError("Le réglage GITHUB_TOKEN manque : le registre ne peut pas être modifié, ni un entraînement lancé")
 
 
 def fetch() -> Registry:

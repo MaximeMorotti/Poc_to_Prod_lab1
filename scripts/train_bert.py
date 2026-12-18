@@ -27,7 +27,7 @@ except ImportError:
     raise SystemExit("torch is only installed for training: uv run --group train scripts/train_bert.py") from None
 
 from evaluation import TUNING_PRECISION, evaluate, tune_confidence_threshold
-from light_bert import WordPieceTokenizer, load_light_bert, save_light_bert
+from light_bert import MAX_SCORE_DRIFT, WordPieceTokenizer, load_light_bert, save_light_bert
 from paths import MODEL_FILES
 from prepare_data import load_split, load_tag_vocabulary
 from report import write_report
@@ -229,8 +229,9 @@ def train() -> Path:
     scores = load_light_bert(staging).score(validation_titles)
     drift = float(np.abs(scores - tagger_scores(tagger, tokenizer, validation_titles)).max())
     print(f"Largest score difference between torch and NumPy: {drift:.5f}")
-    if drift > 0.02:
+    if not drift <= MAX_SCORE_DRIFT:  # also refuses NaN
         raise SystemExit("The NumPy model does not reproduce the trained one: nothing to publish")
+    settings["training_report"]["numpy_drift"] = drift
     settings["confidence_threshold"] = tune_confidence_threshold(scores, validation_tags, tag_vocabulary, precision)
     save_light_bert(staging, weights, settings)
     staging.replace(path)
