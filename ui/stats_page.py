@@ -1,4 +1,4 @@
-"""Statistics page: each model's metrics on validation and test, its training report and charts."""
+"""Statistics page: each present model's metrics on validation and test, its training report and charts."""
 
 from datetime import datetime
 
@@ -199,7 +199,15 @@ st.title("Statistiques des modèles")
 st.caption("Les métriques sont mesurées sur les splits validation et test au Confidence Threshold de chaque modèle, "
            "que le modèle ait été entraîné ici ou téléchargé. L'historique d'entraînement n'existe que pour un modèle "
            "entraîné avec cette version de l'app.")
-# One after the other: the API measures one model at a time anyway.
-for key in api.MODEL_KEYS:
-    show_model(key)
+try:
+    present = api.present_models()
+except api.ApiError as error:
+    st.error(f"**Erreur :** {error}")
+else:
+    if not present:
+        st.info("Aucun modèle présent.")
+        st.page_link("train_page.py", label="Entraîner ou télécharger un modèle →")
+    # One after the other: the API measures one model at a time anyway.
+    for key in present:
+        show_model(key)
 st.page_link("test_page.py", label="Tester les modèles →", icon="🏷️")

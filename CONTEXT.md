@@ -55,5 +55,5 @@ The tag suggester built with traditional machine learning on word and character 
 _Avoid_: Baseline, old-school model, ML model
 
 **BERT Model**:
-The tag suggester built by fine-tuning a pretrained BERT-family transformer on Titles.
+The tag suggester built by fine-tuning a pretrained BERT-family transformer on Titles. Abandoned in its current state: its code remains, but it is not deployed by default.
 _Avoid_: Deep model, DL model, transformer

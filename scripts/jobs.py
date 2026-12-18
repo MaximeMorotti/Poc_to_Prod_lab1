@@ -1,7 +1,7 @@
 """Background jobs of the web app: train a model, or download the trained one from the release.
 
-Usage: uv run scripts/jobs.py download classic bert   downloads the trained models now (the
-  Docker image does this at build time), without the web app.
+Usage: uv run scripts/jobs.py download classic [bert]   downloads the trained models now, without
+  the web app (the Docker image does this at build time, for the Classic Model only by default).
 
 Each model has one job; only one job runs at a time, in a thread. A job records its status, its
 progress (0 to 1), its current step and its last log lines; the training page polls them.

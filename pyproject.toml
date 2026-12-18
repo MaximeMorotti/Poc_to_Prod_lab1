@@ -1,7 +1,7 @@
 [project]
 name = "tag-suggestion-poc"
 version = "0.1.0"
-description = "Stack Overflow Tag Suggestion POC: Classic Model vs BERT Model"
+description = "Stack Overflow Tag Suggestion POC: Classic Model (deployed) and BERT Model (abandoned)"
 requires-python = "==3.13.*"
 dependencies = [
     "fastapi==0.165.2",

@@ -2,9 +2,10 @@
 
 Reads the Title of a Stack Overflow Post and returns a **Tag Suggestion**: at most 5 Tags, each
 with a confidence score. The list is empty when no Tag reaches the model's **Confidence
-Threshold**, tuned so that 85% of suggested Tags are correct. Two models are compared in a web
-app: a **Classic Model** (TF-IDF + calibrated linear SVM) and a **BERT Model** (a fine-tuned
-BERT-family encoder). Terms are defined in [CONTEXT.md](CONTEXT.md).
+Threshold**, tuned so that 85% of suggested Tags are correct. The deployed model is the **Classic
+Model** (TF-IDF + calibrated linear SVM). The **BERT Model** (a fine-tuned BERT-family encoder) it
+was compared with is [abandoned in its current state](#the-bert-model-is-abandoned-issue-11): its
+code remains and it still runs locally. Terms are defined in [CONTEXT.md](CONTEXT.md).
 
 ## Start the app
 
@@ -31,14 +32,15 @@ web app at an API running elsewhere.
    train it on this machine: about a minute for the Classic Model; the BERT Model needs a GPU to
    train in reasonable time. A progress bar and the last log lines show what is happening. Only
    one download or training runs at a time.
-2. **Statistics page (*2. Statistiques*, or *Voir les statistiques*).** Each model's Confidence
+2. **Statistics page (*2. Statistiques*, or *Voir les statistiques*).** Each present model's Confidence
    Threshold, precision, Coverage and recall on the validation and test splits, a chart of
    precision and Coverage at every threshold, and the training history of a model trained here.
    The first opening computes the metrics (up to a minute or two for the BERT Model on CPU).
 3. **Test page (*3. Test des modèles*, or *Tester les modèles*).** Type a Title and see the 5 top-scored
-   Tags of both models side by side. Greyed Tags are below that model's Confidence Threshold, so
-   they are not suggested. The first request takes about 20 s while the BERT Model loads.
-   A toggle replaces both models' Confidence Threshold with one you choose (slider from 0 to 1).
+   Tags of every present model, side by side. Greyed Tags are below that model's Confidence
+   Threshold, so they are not suggested. The first request loads the models: a few seconds, about
+   20 s more if the BERT Model is present.
+   A toggle replaces every model's Confidence Threshold with one you choose (slider from 0 to 1).
    The *Batch (fichier CSV)* tab takes a CSV of questions (drag and drop, `,` `;` or tab separated,
    up to 10 000 rows): it shows each model's top 5 Tags for the first 5 questions and downloads
    the whole result as a CSV (`<model>_suggested_tags`, `<model>_tag_1..5`, `<model>_score_1..5`).
@@ -64,8 +66,9 @@ The training page then shows `cuda` in its hardware scan.
 
 ## Deploy with Docker (Render)
 
-`launcher/Dockerfile` builds the whole app into one image. The trained models are downloaded from
-the release at build time, so the app answers as soon as it starts. Build from the repository root:
+`launcher/Dockerfile` builds the whole app into one image. The trained Classic Model is downloaded
+from the release at build time, so the app answers as soon as it starts. Build from the repository
+root:
 
 ```sh
 docker build -f launcher/Dockerfile -t tag-suggestion .
@@ -85,12 +88,19 @@ API's documentation is at `https://<your-service>.onrender.com/docs`.
 | Docker Build Context Directory | `.` |
 | Health Check Path | `/_stcore/health` |
 
-Render sets `PORT` itself. Measured RAM after a prediction: about **530 MB with both models**
-(measured with the former Classic Model),
-which is more than the free plan's 512 MB, so pick a plan with at least 1 GB. About **320 MB with
-the Classic Model only**: add the environment variable `MODELS=classic` (passed to the build as
-a build argument) to fit the free plan. Render's disk is wiped at each restart, so a model
-trained or downloaded from the training page is lost; the ones baked into the image stay.
+Render sets `PORT` itself. The **free plan (512 MB) is enough to serve Tag Suggestions**: the image
+deploys the Classic Model only. Measured under that limit, the whole app uses about **320 MB** of
+RAM after predictions, and up to **450 MB** once the training page, which is the home page, has
+been opened (its hardware scan imports torch).
+
+**Do not start a training on the free plan**, not even the Classic Model's: in a container limited
+to 512 MB it ran out of memory and stopped the whole app. Train locally instead.
+
+If the service has a `MODELS` environment variable (Render passes it to the build as a build
+argument), delete it or set it to `classic`. `MODELS="classic bert"` adds the abandoned BERT Model:
+about 530 MB (measured with the former Classic Model), so a plan with at least 1 GB; downloading it
+from the training page costs the same. Render's disk is wiped at each restart, so a model trained
+or downloaded there is lost; the ones baked into the image stay.
 
 ## Results
 
@@ -184,8 +194,21 @@ promising model of the project: it fits the free plan and suggests Tags for 20 m
 than the Classic Model. It misses only the Precision Target, by 2.6 points, on a test split where
 precision is measured to about ±2 points. Making its Confidence Threshold hold from validation to
 test (a larger validation split, or a threshold tuned by cross-validation) is a possible next
-study. Meanwhile, the app deploys the Classic Model only, and the BERT Model is abandoned in its
-current state (issue #11).
+study. Meanwhile, the app deploys the Classic Model only.
+
+### The BERT Model is abandoned (issue #11)
+
+The BERT Model is abandoned in its current state, for three reasons:
+
+- **Too costly in production:** about 400 MB of weights, about 20 s to load, and 530 MB of RAM next
+  to the Classic Model, above the free plan's 512 MB.
+- **It misses the Precision Target:** 82.2% on the old dataset's test split, for 47.8% Coverage,
+  so it misses the Coverage Target too.
+- **No lighter candidate replaces it yet:** see the study above.
+
+It is no longer in the default Docker image. The statistics and test pages show only the models that
+are present; the training page still offers the BERT Model, marked as abandoned. Its code and its `models-v4` download remain, so it can still be trained, downloaded and
+tested locally. It was not retrained on the new dataset.
 
 ## Project layout
 

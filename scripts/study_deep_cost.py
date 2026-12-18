@@ -85,12 +85,13 @@ def load_candidate(name: str) -> TrainedModel:
 def register_candidates(models: dict) -> None:
     """Add every exported candidate to the model registry (predict.MODELS), so that the API serves
     it next to the other models. Only the study images call it (appended to predict.py)."""
-    from paths import SAVED_MARKERS
+    from paths import MODEL_FILES, SAVED_MARKERS
 
     for name in NAMES:
         if (STUDY_DIR / name / "tag_suggestion.json").exists():
             models[name] = lambda name=name: load_candidate(name)
             SAVED_MARKERS[name] = STUDY_DIR / name / "tag_suggestion.json"
+            MODEL_FILES[name] = [STUDY_DIR / name / file for file in ("model.onnx", "tokenizer.json", "tag_suggestion.json")]
 
 
 # --- on the host: build, run, measure ------------------------------------------------------------

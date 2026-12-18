@@ -4,7 +4,11 @@ import streamlit as st
 
 import api_client as api
 
-MODELS = {"classic": ("Classic Model", "TF-IDF + SVM linéaire calibré"), "bert": ("BERT Model", "encodeur fine-tuné")}
+MODELS = {
+    "classic": ("Classic Model", "TF-IDF + SVM linéaire calibré"),
+    "bert": ("BERT Model", "encodeur fine-tuné — abandonné en l'état : trop lourd pour le plan gratuit de Render "
+                           "(environ 530 MB de RAM avec le Classic Model), donc non déployé par défaut"),
+}
 STATUS_LABELS = {"running": "En cours", "done": "Terminé", "error": "Erreur"}
 # What is on disk when no job has run since the API started.
 MODEL_LABELS = {

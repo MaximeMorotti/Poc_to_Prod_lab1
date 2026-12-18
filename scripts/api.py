@@ -1,4 +1,4 @@
-"""The JSON API (FastAPI): Tag Suggestions of both models, their trainings and downloads, their
+"""The JSON API (FastAPI): Tag Suggestions of the present models, their trainings and downloads, their
 metrics. It serves no page: the web app is the Streamlit app in ui/, which calls this API.
 
 Usage: uv run scripts/api.py   then the API answers on http://127.0.0.1:8000
@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 
 import jobs
 from evaluation import COVERAGE_TARGET, PRECISION_TARGET, evaluate, threshold_curve
-from paths import POSTS_FILE, SAVED_MARKERS
+from paths import POSTS_FILE, SAVED_MARKERS, model_presence
 from predict import MODELS
 from prepare_data import load_split, prepare
 from suggestion import MAX_SUGGESTED_TAGS, TrainedModel
@@ -39,10 +39,13 @@ def loaded_model(key: str) -> TrainedModel | None:
     """The saved model, reloaded when a training or a download saved a new one.
 
     While a job is replacing the model files they can be briefly missing or incomplete: the
-    previously loaded model keeps answering until the new one loads.
+    previously loaded model keeps answering until the new one loads. Without a previous one, an
+    incomplete model (files missing or empty) counts as missing: the other models still answer.
     """
     with _load_lock:
         previous = _loaded.get(key)
+        if model_presence(key) != "present":
+            return previous[1] if previous else None
         try:
             mtime = SAVED_MARKERS[key].stat().st_mtime
         except FileNotFoundError:
@@ -205,8 +208,8 @@ class JobResponse(BaseModel):
 
 app = FastAPI(
     title="Stack Overflow Tag Suggestion",
-    description="Suggests Stack Overflow Tags for a question Title with two models (Classic and BERT), "
-    "and trains or downloads them.",
+    description="Suggests Stack Overflow Tags for a question Title with every present model (the Classic Model by "
+    "default; the BERT Model is abandoned but still supported), and trains or downloads them.",
 )
 
 

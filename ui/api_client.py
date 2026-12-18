@@ -50,6 +50,12 @@ def start(action: str, key: str) -> dict:
     return _json(_call("POST", f"/api/{action}/{key}", timeout=30))
 
 
+def present_models() -> list[str]:
+    """The keys of the models present on the API's side, in display order."""
+    jobs = status()
+    return [key for key in MODEL_KEYS if jobs[key]["model"] == "present"]
+
+
 def stats(key: str) -> dict | None:
     """The model's metrics, threshold curve and training report; None if it is not trained or downloaded."""
     response = _call("GET", f"/api/stats/{key}", timeout=600)  # first call scores the validation and test splits: minutes on CPU
@@ -62,7 +68,7 @@ def predict(title: str, threshold: float | None = None) -> list[dict]:
     """Each model's top 5 Tags for the Title, with their scores. `threshold` replaces each
     model's Confidence Threshold (None: the model's own)."""
     body = {"title": title, "threshold": threshold}
-    return _json(_call("POST", "/predict", json=body, timeout=300))  # the first call loads BERT
+    return _json(_call("POST", "/predict", json=body, timeout=300))  # the first call loads the models
 
 
 def predict_batch(titles: list[str], threshold: float | None = None) -> list[dict]:
