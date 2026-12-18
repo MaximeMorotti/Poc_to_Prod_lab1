@@ -34,3 +34,10 @@ def test_predictions_are_limited_per_visitor_and_per_minute(client, later, path,
 
     later(61)
     assert client.post(path, json=body, headers=busy).status_code == 200
+
+
+def test_changing_address_inside_one_ipv6_network_does_not_escape_the_limit(client):
+    """A subscriber is given a whole /64: billions of addresses."""
+    answers = [client.post("/predict/batch", json=BATCH, headers=visitor(f"2001:db8:1:2::{i}")) for i in range(6)]
+    assert [answer.status_code for answer in answers] == [200] * 5 + [429]
+    assert client.post("/predict/batch", json=BATCH, headers=visitor("2001:db8:1:3::1")).status_code == 200

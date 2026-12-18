@@ -11,8 +11,8 @@ CLIENT_ID, CLIENT_SECRET = "test-client-id", "test-client-secret"
 class FakeGitHub:
     """`login` is the account of the person who signs in; `down` makes every answer an error."""
 
-    def __init__(self, login: str = "MaximeMorotti", port: int = 0):
-        self.login = login
+    def __init__(self):
+        self.login = "MaximeMorotti"
         self.down = False
         self._codes: set[str] = set()
         self._tokens: dict[str, str] = {}
@@ -28,7 +28,7 @@ class FakeGitHub:
             def log_message(self, *args):
                 pass
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self._server.server_port}"
         threading.Thread(target=self._server.serve_forever, args=(0.01,), daemon=True).start()
 
@@ -46,7 +46,7 @@ class FakeGitHub:
         url = urlsplit(request.path)
         if self.down:
             return _answer(request, 503, {})
-        if url.path == "/login/oauth/authorize":  # the person accepts at once
+        if url.path == "/login/oauth/authorize":  # only for a try in a browser: the person accepts at once
             query = parse_qs(url.query)
             request.send_response(302)
             answer = urlencode({"code": self.new_code(), "state": query["state"][0]})

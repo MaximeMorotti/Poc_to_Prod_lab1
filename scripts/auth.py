@@ -35,6 +35,9 @@ class Settings:
     session_secret: str
     allowlist: frozenset[str]  # lower case: GitHub accounts ignore case
 
+    def allows(self, account: str) -> bool:
+        return account.lower() in self.allowlist
+
     @property
     def sessions(self) -> URLSafeTimedSerializer:
         return URLSafeTimedSerializer(self.session_secret, salt="session")
@@ -61,7 +64,7 @@ def current_admin(session: str | None = Depends(APIKeyCookie(name=SESSION_COOKIE
         account = current.sessions.loads(session or "", max_age=SESSION_SECONDS)
     except BadData:  # absent, forged or expired
         raise HTTPException(401, "Connectez-vous avec GitHub") from None
-    if account.lower() not in current.allowlist:
+    if not current.allows(account):
         raise HTTPException(403, f"Le compte {account} n'est pas autorisé")
     return account
 
@@ -118,7 +121,7 @@ def callback(
     except github.GitHubError:
         response = _to_admin_page("failed")
     else:
-        if account.lower() in current.allowlist:
+        if current.allows(account):
             response = _to_admin_page()
             _set_cookie(response, SESSION_COOKIE, current.sessions.dumps(account), SESSION_SECONDS)
         else:
@@ -129,7 +132,8 @@ def callback(
 
 @auth_router.get("/logout", status_code=303)
 def logout() -> RedirectResponse:
-    """Close this browser's session."""
+    """Delete this browser's session cookie. The server keeps no list of sessions: a copy of the
+    cookie made before would work until it expires."""
     response = _to_admin_page()
     response.delete_cookie(SESSION_COOKIE)
     return response

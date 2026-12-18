@@ -17,12 +17,12 @@ dependencies = [
     "uvicorn==0.56.0",
 ]
 
-# Only to train the BERT Model: uv run --group train scripts/train_bert.py
 [dependency-groups]
 dev = [
     "httpx2==2.16.2",
     "pytest==9.2.0",
 ]
+# Only to train the BERT Model: uv run --group train scripts/train_bert.py
 train = ["torch==2.15.0", "transformers==5.24.1"]
 
 [tool.uv]

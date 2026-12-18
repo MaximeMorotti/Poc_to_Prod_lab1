@@ -11,7 +11,8 @@
 # Render: New > Web Service > this repository, Language "Docker", Dockerfile Path
 # "./launcher/Dockerfile", Docker Build Context Directory ".". Render sets PORT; a reverse proxy
 # (Caddy, launcher/Caddyfile) listens on it and serves the web app on / and the API on /docs,
-# /api/* and /predict. Set the sign-in settings there too (README.md). Behind it the API runs on 127.0.0.1:8000 and the web app on 127.0.0.1:8502.
+# /api/* and /predict. Behind it the API runs on 127.0.0.1:8000 and the web app on 127.0.0.1:8502.
+# The Administrators' sign-in needs environment variables: README.md lists them.
 
 FROM python:3.13-slim
 

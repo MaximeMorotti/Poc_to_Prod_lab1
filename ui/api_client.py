@@ -44,6 +44,11 @@ def _json(response: requests.Response):
     return body
 
 
+def has_session() -> bool:
+    """Whether the browser holds a session cookie, valid or not."""
+    return SESSION_COOKIE in st.context.cookies
+
+
 def admin_login() -> str | None:
     """The GitHub account of the signed-in Administrator; None if the visitor is not signed in.
     Raises ApiError if the account was removed from the allowlist or the sign-in is not configured."""

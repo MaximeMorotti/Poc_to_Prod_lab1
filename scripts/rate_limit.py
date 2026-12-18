@@ -1,5 +1,6 @@
 """Limits how often one visitor may call a route, so that nobody monopolises a small instance."""
 
+import ipaddress
 import math
 import threading
 import time
@@ -12,8 +13,14 @@ WINDOW_SECONDS = 60
 
 def visitor_of(request: Request) -> str:
     """The visitor's address. The API only listens on 127.0.0.1, so its callers are the proxy
-    (launcher/Caddyfile) and the web app, which both say for whom they ask in X-Client-IP."""
-    return request.headers.get("X-Client-IP") or (request.client.host if request.client else "")
+    (launcher/Caddyfile) and the web app, which both say for whom they ask in X-Client-IP.
+    For IPv6 it is the /64 network: one subscriber holds all of its addresses."""
+    address = request.headers.get("X-Client-IP") or (request.client.host if request.client else "")
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    return str(ipaddress.ip_network((ip.packed, 64), strict=False)) if ip.version == 6 else address
 
 
 class RateLimit:

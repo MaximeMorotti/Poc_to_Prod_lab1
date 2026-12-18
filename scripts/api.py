@@ -191,7 +191,7 @@ class ApiError(BaseModel):
 app = FastAPI(
     title="Stack Overflow Tag Suggestion",
     description="Suggests Stack Overflow Tags for a question Title with every present model (Classic Model "
-    "and BERT Model). Predictions are limited per visitor.",
+    "and BERT Model). Requests for Tag Suggestions are limited per visitor.",
 )
 app.include_router(auth_router)
 app.include_router(admin_router)

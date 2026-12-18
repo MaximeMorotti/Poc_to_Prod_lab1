@@ -82,7 +82,8 @@ itself: a signed cookie, valid for one hour, and an allowlist read again at each
 | `ADMIN_ALLOWLIST` | The accepted GitHub accounts, separated by commas: `MaximeMorotti` |
 
 If one is missing, nobody can sign in, the admin routes stay closed and the rest of the app works.
-Removing an account from the allowlist ends its access at its next request; changing
+Removing an account from the allowlist ends its access at its next request (on Render, changing the
+variable restarts the app). Signing out deletes the browser's cookie; changing
 `SESSION_SECRET` signs everybody out.
 
 ## Tests
@@ -264,7 +265,7 @@ the old dataset's test split. It remains in the Git history and the `models-v4` 
 | `launcher/launcher.bat`, `launcher/launcher.sh` | Start the app and open the browser |
 | `launcher/Dockerfile` | The app in one Docker image, models included (Render deployment) |
 | `scripts/app.py` | Starts the API and the web app together |
-| `scripts/api.py` | The JSON API (FastAPI); `scripts/auth.py` holds the sign-in and the guard of the admin routes, `scripts/rate_limit.py` the limit on predictions |
+| `scripts/api.py` | The JSON API (FastAPI); `scripts/auth.py` holds the sign-in and the guard of the admin routes, `scripts/rate_limit.py` the limit on requests for Tag Suggestions |
 | `scripts/download.py` | Downloads the trained models from the release |
 | `scripts/` | Data preparation, both models' training, evaluation, and the paths they share (`paths.py`) |
 | `scripts/light_bert.py` | The BERT Model's inference in NumPy: tokenizer, encoder and file format |
