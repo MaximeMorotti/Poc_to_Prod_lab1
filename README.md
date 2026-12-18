@@ -216,14 +216,18 @@ API's documentation is at `https://<your-service>.onrender.com/docs`.
 
 ### A new deployment on Render
 
+The online deployment and its check are still to be done (issue #20); so far the journey was only
+[rehearsed in the image](#measured-in-the-image).
+
 1. **Merge into `main`.** GitHub starts trainings, by button or by schedule, only from the default branch.
 2. **Create the service** on [Render](https://render.com): *New → Web Service*, pick this repository, then set
    the [service settings](#service-settings) below. The service gets its address: `https://<your-service>.onrender.com`.
 3. **Create the OAuth app** with that address: see [Sign-in of the Administrators](#sign-in-of-the-administrators).
 4. **Create the token:** on GitHub, *Settings → Developer settings → Personal access tokens → Fine-grained tokens*.
-   Choose *Only select repositories* and this repository alone, then the *Contents* and *Actions* permissions,
-   read and write. Note its expiration date: after it, the app still serves the models but can no longer
-   publish or start a training.
+   Choose *Only select repositories* and this repository alone, then the permissions of
+   [`GITHUB_TOKEN`](#publish-a-model-version). Replace it before its expiration date: GitHub refuses an expired
+   token even for reading, so the app would stop following the registry, and after a restart it would serve the
+   versions of the last deployment. Removing the variable is better than leaving an expired token.
 5. **Set the [environment variables](#environment-variables)** on Render. Saving them restarts the app.
 6. **[Check the deployment](#check-a-deployment).**
 
@@ -250,8 +254,8 @@ API's documentation is at `https://<your-service>.onrender.com/docs`.
 | `MODEL_REGISTRY` | no | Already set in the image; change it only for a registry in another repository |
 | `MAX_LOADED_MODELS` | no | One model in memory: leave it out on the free plan |
 
-Their values are described in [Sign-in of the Administrators](#sign-in-of-the-administrators) and
-[Publish a Model Version](#publish-a-model-version). Render sets `PORT` itself, and the workflows need no secret:
+Their values are described in [Sign-in of the Administrators](#sign-in-of-the-administrators),
+[Publish a Model Version](#publish-a-model-version) and [Get or train the models](#get-or-train-the-models). Render sets `PORT` itself, and the workflows need no secret:
 GitHub gives them a token for each run. Secrets live only in Render's settings. Render also passes these
 variables to the Docker build: never declare one as an `ARG` in the Dockerfile, it could stay in the image.
 
@@ -259,7 +263,8 @@ variables to the Docker build: never declare one as an `ARG` in the Dockerfile, 
 
 On `https://<your-service>.onrender.com`:
 
-1. Without signing in, `/api/admin/registry` answers 401 (503: a sign-in variable is missing).
+1. Without signing in, `/api/admin/registry` answers 401 (503: a sign-in variable is missing, or
+   `SESSION_SECRET` is shorter than 32 characters).
 2. On *Administration*, sign in with an account of the allowlist.
 3. Start a training of both models, and wait until it has succeeded (about 5 minutes): two new Candidates appear.
 4. Publish a Candidate of each model, then get a Tag Suggestion from each one on *Test des modèles*.
@@ -269,7 +274,7 @@ On `https://<your-service>.onrender.com`:
 #### What to expect from the free plan
 
 - **Sleep:** after 15 minutes without a visitor Render stops the app; the next visit starts it again, in about a
-  minute. Its disk is wiped each time.
+  minute.
 - **Deployments:** each push on `main` deploys again. Trainings and publications do not: they only write to
   releases and to the `registry` branch.
 
@@ -442,7 +447,7 @@ the old dataset's test split. It remains in the Git history and the `models-v4` 
 | Path | Contents |
 | --- | --- |
 | `launcher/launcher.bat`, `launcher/launcher.sh` | Start the app and open the browser |
-| `launcher/Dockerfile` | The app in one Docker image, models included (Render deployment) |
+| `launcher/Dockerfile`, `launcher/Caddyfile` | The app in one Docker image, models included (Render deployment), and its reverse proxy |
 | `scripts/app.py` | Starts the API and the web app together |
 | `scripts/api.py` | The JSON API (FastAPI); `scripts/auth.py` holds the sign-in and the guard of the admin routes, `scripts/rate_limit.py` the limit on requests for Tag Suggestions |
 | `scripts/model_store.py` | The models in memory: loads the requested one, releases the other |
@@ -457,6 +462,6 @@ the old dataset's test split. It remains in the Git history and the `models-v4` 
 | `scripts/light_bert.py` | The BERT Model's inference in NumPy: tokenizer, encoder and file format |
 | `ui/` | The web app (Streamlit): one file per page, `api_client.py` for its calls to the API |
 | `docs/workflow.md` | How serving, training and publishing fit together, and the weekly collection of Posts, not built |
-| `tests/` | The automatic tests, through the HTTP API and the scripts the CI runs |
+| `tests/`, `.github/workflows/tests.yml` | The automatic tests, run at every push, through the HTTP API and the scripts the CI runs |
 | `data/stackoverflow_posts.csv`, `data/stackoverflow_questions.csv` | The old and new raw datasets; `scripts/paths.py` chooses which one is used (today the new one) and the prepared split is written next to them |
 | `models/` | The downloaded or trained models and their reports (git-ignored) |

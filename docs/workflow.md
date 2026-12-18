@@ -1,7 +1,7 @@
 # Workflow : du POC au projet
 
-Statut : **implémenté, sauf la collecte automatique**, qui est décrite mais pas développée. Les termes en
-anglais sont définis dans [CONTEXT.md](../CONTEXT.md), et le déploiement dans le
+Statut : **code implémenté, sauf la collecte automatique**, qui est décrite mais pas développée. La mise en
+ligne sur Render et sa vérification restent à faire (issue #20). Les termes en anglais sont définis dans [CONTEXT.md](../CONTEXT.md), et le déploiement dans le
 [README](../README.md#deploy-with-docker-render).
 
 ## Vue d'ensemble
@@ -43,7 +43,7 @@ flowchart TB
     CSV --> Actions
     StackAPI -.->|nouveaux Posts| Actions
     Actions -.->|lit et enrichit| Dataset
-    Actions -->|lit la fréquence,<br/>écrit la prochaine date| Registry
+    Actions -->|ajoute le Candidate, lit la fréquence,<br/>écrit la prochaine date| Registry
     Actions -->|dépose un Candidate| Releases
 ```
 
@@ -52,9 +52,9 @@ implémentée.
 
 ## Collecte hebdomadaire depuis Stack Overflow (idéal, non implémentée)
 
-Une fois par semaine, un workflow GitHub Actions ajoute au jeu les Posts créés depuis la dernière collecte.
-Il est séparé de l'entraînement, dont l'Administrator choisit la fréquence : un entraînement prend la
-dernière version du jeu.
+Une fois par semaine, un workflow GitHub Actions ajoute au jeu les Posts créés depuis la dernière collecte
+et vieux de plus de 7 jours. Il n'entraîne rien : l'Administrator garde le choix de la fréquence, et chaque
+entraînement prend la dernière version du jeu.
 
 ```mermaid
 flowchart TB
@@ -67,15 +67,13 @@ flowchart TB
     Ok -->|oui| Keep[Garder post_id, Title, Tags,<br/>dates, lien et licence]
     Keep --> More{Autre page<br/>et quota restant ?}
     More -->|oui, en respectant backoff| Call
-    More -->|non| Clean[Nettoyer : Titles vides ou en double,<br/>Tags génériques]
-    Clean --> Merge[Fusionner par post_id :<br/>ajouter ou mettre à jour]
-    Merge --> Check{Contrôles<br/>qualité passés ?}
+    More -->|non| Merge[Fusionner par post_id :<br/>ajouter ou mettre à jour]
+    Merge --> Clean[Nettoyer le jeu : Titles vides<br/>ou en double, Tags génériques]
+    Clean --> Check{Contrôles<br/>qualité passés ?}
     Check -->|non| Stop
     Check -->|oui| Save[(Nouvelle version<br/>du jeu de Posts)]
     Save --> Date[Avancer la date<br/>de collecte]
-    Date --> Enough{Assez de<br/>nouveaux Posts ?}
-    Enough -->|non| Wait[Attendre la<br/>prochaine collecte]
-    Enough -->|oui| Train[Entraîner et évaluer :<br/>un Candidate par modèle]
+    Date --> Next[Le prochain entraînement<br/>prend cette version]
 ```
 
 - **Reprise sans perte :** la date de collecte n'avance qu'après l'enregistrement du jeu. Si le
@@ -91,7 +89,7 @@ flowchart TB
 - **Traçabilité :** chaque Model Version note la version du jeu de Posts qui l'a entraînée.
 - **Clé d'API :** gardée dans les secrets de GitHub Actions, jamais dans le code ni dans Render.
 
-Les valeurs (7 jours, seuil de nouveaux Posts, écart accepté entre versions) sont à régler.
+Les valeurs (7 jours, écart accepté entre versions) sont à régler.
 
 ### Quota
 
@@ -138,8 +136,8 @@ La collecte reste désactivée tant qu'un de ces points n'a pas de réponse écr
 - [ ] Permettent-elles de conserver les Posts, et combien de temps ?
 - [ ] Permettent-elles de publier un modèle entraîné sur ces Posts ?
 - [ ] La [licence des Posts](https://stackoverflow.com/help/licensing) (CC BY-SA, dont la version dépend de la date)
-  est-elle respectée : lien vers chaque Post, auteur, et partage dans les mêmes conditions si les données sont
-  diffusées ? Si l'auteur est exigé, l'ajouter aux champs gardés.
+  est-elle respectée : lien vers chaque Post, nom de la personne qui l'a écrit, et partage dans les mêmes conditions si les données sont
+  diffusées ? Si ce nom est exigé, l'ajouter aux champs gardés.
 - [ ] Que faire d'un Post supprimé sur Stack Overflow après sa collecte ?
 
 La date de la vérification et sa conclusion sont à noter ici. Si la réponse est non, la source reste le CSV du
@@ -151,7 +149,7 @@ dépôt : rien d'autre ne change dans le workflow.
 flowchart LR
     T1[Bouton de l'admin] --> D
     T2[Planification<br/>hebdo ou mensuelle] --> D
-    D[Collecter et<br/>préparer les Posts] --> C[Entraîner le<br/>Classic Model]
+    D[Préparer<br/>les Posts] --> C[Entraîner le<br/>Classic Model]
     D --> B[Entraîner le<br/>BERT Model léger]
     C --> E[Évaluer sur test]
     B --> E
