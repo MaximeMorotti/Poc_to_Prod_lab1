@@ -95,6 +95,38 @@
         "sha256": "46d27d43a275a6d87bb1a52d701e69f726e2ed8fa4a9b5d169ba2bef656f860a",
         "bytes": 19767
       }
+    },
+    "bert-20261218-160329": {
+      "id": "bert-20261218-160329",
+      "model": "bert",
+      "trained_at": "2026-12-18T16:03:29+01:00",
+      "threshold": 0.6818607449531555,
+      "metrics": {
+        "validation": {
+          "precision": 0.8007968127490039,
+          "coverage": 0.5598885793871866,
+          "recall": 0.3160377358490566,
+          "n_posts": 359,
+          "n_suggested_tags": 251
+        },
+        "test": {
+          "precision": 0.7824427480916031,
+          "coverage": 0.5654596100278552,
+          "recall": 0.32643312101910826,
+          "n_posts": 359,
+          "n_suggested_tags": 262
+        }
+      },
+      "file": {
+        "name": "bert_model.npz",
+        "sha256": "cab4ad3a28d19f8d90ebcc50b8e7e2a95aba01db35db94a058375b826e46d91f",
+        "bytes": 20024669
+      },
+      "report": {
+        "name": "bert_model.report.json",
+        "sha256": "188c328c7472e0abefb4265b4f2633705580663ed415959134bccffe6e7d7958",
+        "bytes": 22514
+      }
     }
   },
   "models": {
@@ -107,5 +139,5 @@
       "previous": null
     }
   },
-  "changes": 3
+  "changes": 4
 }
