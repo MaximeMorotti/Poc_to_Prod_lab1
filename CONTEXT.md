@@ -28,6 +28,10 @@ _Avoid_: Label set, classes, tag list
 The person writing a new Post who receives Tag Suggestions and chooses which ones to keep.
 _Avoid_: User, client
 
+**Administrator**:
+A person on the allowlist who signs in to train models and decide which Model Versions are published.
+_Avoid_: Admin user, owner, operator
+
 **Tag Suggestion**:
 The ranked list of at most 5 Tags, each with a confidence score, offered to the Author for one Title. It may be empty.
 _Avoid_: Prediction, recommendation, output
@@ -57,3 +61,17 @@ _Avoid_: Baseline, old-school model, ML model
 **BERT Model**:
 The tag suggester built by fine-tuning a pretrained BERT-family transformer on Titles. Abandoned in its current state: its code remains, but it is not deployed by default.
 _Avoid_: Deep model, DL model, transformer
+
+### Publishing
+
+**Model Version**:
+The immutable result of one training of the Classic Model or the BERT Model, together with its measured results.
+_Avoid_: Release, build, checkpoint
+
+**Candidate**:
+A Model Version that has been trained and measured but that Authors cannot use.
+_Avoid_: Draft, staging model
+
+**Published Version**:
+The Model Version of a given model that Authors currently use. Each model has at most one, chosen by an Administrator.
+_Avoid_: Active model, production model, latest
