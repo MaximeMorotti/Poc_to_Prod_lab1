@@ -63,6 +63,38 @@
         "sha256": "bdc6dfbb01f446db0b2ca8d8451b662d2b719041dba4f1469743d94393cfbc5b",
         "bytes": 22481
       }
+    },
+    "classic-20261218-155918": {
+      "id": "classic-20261218-155918",
+      "model": "classic",
+      "trained_at": "2026-12-18T15:59:18+01:00",
+      "threshold": 0.5451088231545099,
+      "metrics": {
+        "validation": {
+          "precision": 0.8518518518518519,
+          "coverage": 0.4568245125348189,
+          "recall": 0.2893081761006289,
+          "n_posts": 359,
+          "n_suggested_tags": 216
+        },
+        "test": {
+          "precision": 0.875,
+          "coverage": 0.4373259052924791,
+          "recall": 0.2898089171974522,
+          "n_posts": 359,
+          "n_suggested_tags": 208
+        }
+      },
+      "file": {
+        "name": "classic_model.joblib",
+        "sha256": "fa1b396e6053a630b35a17f7ba5904a5fee71a05b63420a445c21cf2de4c2352",
+        "bytes": 50862222
+      },
+      "report": {
+        "name": "classic_model.report.json",
+        "sha256": "46d27d43a275a6d87bb1a52d701e69f726e2ed8fa4a9b5d169ba2bef656f860a",
+        "bytes": 19767
+      }
     }
   },
   "models": {
@@ -75,5 +107,5 @@
       "previous": null
     }
   },
-  "changes": 2
+  "changes": 3
 }
