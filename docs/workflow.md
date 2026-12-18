@@ -21,10 +21,12 @@ flowchart TB
         OAuth[Connexion GitHub<br/>et liste blanche]
         Actions[GitHub Actions<br/>données, entraînement, évaluation]
         Releases[(Releases<br/>une par Model Version)]
+        Dataset[(Jeu de Posts<br/>versionné, non implémenté)]
         Registry[(Registre<br/>Published Versions et fréquence)]
     end
 
-    Source[(Source de Posts<br/>CSV aujourd'hui, API après accord)]
+    CSV[(CSV du dépôt<br/>source actuelle)]
+    StackAPI[API Stack Exchange<br/>source idéale, non implémentée]
 
     Author -->|choisit un modèle, lit ses stats| Caddy
     Admin -->|se connecte, entraîne, publie| Caddy
@@ -36,10 +38,58 @@ flowchart TB
     API -->|lance un entraînement| Actions
     API -->|lit, modifie| Registry
     API -->|télécharge la Published Version| Releases
-    Source --> Actions
+    CSV --> Actions
+    StackAPI -.->|nouveaux Posts| Actions
+    Actions -.->|lit et enrichit| Dataset
     Actions -->|lit la fréquence| Registry
     Actions -->|dépose un Candidate| Releases
 ```
+
+Traits pleins : workflow retenu. Pointillés : collecte automatique, décrite ci-dessous mais non
+implémentée.
+
+## Collecte automatique depuis Stack Overflow (idéal, non implémentée)
+
+```mermaid
+flowchart TB
+    Start[Planification<br/>ou bouton de l'admin] --> Cursor[Lire la date de<br/>la dernière collecte]
+    Cursor --> Call[GET /questions, site stackoverflow<br/>une page de 100 Posts au plus]
+    Call --> Ok{Réponse valide ?}
+    Ok -->|erreur| Retry{Encore un essai ?}
+    Retry -->|oui, après une pause| Call
+    Retry -->|non| Stop[Arrêt et alerte<br/>jeu et date inchangés]
+    Ok -->|oui| Keep[Garder post_id, Title, Tags,<br/>dates, lien et licence]
+    Keep --> More{Autre page<br/>et quota restant ?}
+    More -->|oui, en respectant backoff| Call
+    More -->|non| Clean[Nettoyer : Titles vides ou en double,<br/>Tags génériques]
+    Clean --> Merge[Fusionner par post_id :<br/>ajouter ou mettre à jour]
+    Merge --> Check{Contrôles<br/>qualité passés ?}
+    Check -->|non| Stop
+    Check -->|oui| Save[(Nouvelle version<br/>du jeu de Posts)]
+    Save --> Date[Avancer la date<br/>de collecte]
+    Date --> Enough{Assez de<br/>nouveaux Posts ?}
+    Enough -->|non| Wait[Attendre la<br/>prochaine collecte]
+    Enough -->|oui| Train[Entraîner et évaluer :<br/>un Candidate par modèle]
+```
+
+- **Reprise sans perte :** la date de collecte n'avance qu'après l'enregistrement du jeu. Si le
+  quota s'épuise en cours de route, elle s'arrête au dernier Post reçu (tri par date de création
+  croissante). Un Post reçu deux fois est fusionné grâce à son `post_id`.
+- **Délai avant collecte :** seuls les Posts de plus de 7 jours sont pris, le temps que la communauté
+  corrige leurs Tags.
+- **Contrôles qualité :** format attendu, nombre de Posts plausible, répartition des Tags proche de
+  la version précédente.
+- **Test stable :** un Post garde toujours le même split. Le découpage actuel retire tout au hasard
+  quand le jeu grandit : un Post d'entraînement pourrait passer en test et fausser la comparaison
+  entre Model Versions.
+- **Traçabilité :** chaque Model Version note la version du jeu de Posts qui l'a entraînée.
+- **Clé d'API :** gardée dans les secrets de GitHub Actions, jamais dans le code ni dans Render.
+- **Préalable :** vérifier que les conditions d'utilisation permettent l'entraînement d'un modèle, et
+  conserver l'attribution exigée par la licence des Posts.
+
+Les valeurs (7 jours, seuil de nouveaux Posts, écart accepté entre versions) sont à régler. Les limites de l'API (taille
+de page, quota, `backoff`) et ses conditions d'utilisation restent à vérifier dans la documentation
+officielle.
 
 ## Cycle de vie d'un modèle
 
@@ -120,11 +170,11 @@ L'API contrôle chaque route admin. Cacher un bouton dans Streamlit n'est pas un
 ```mermaid
 flowchart LR
     E1[1. Sécurité<br/>et mémoire, issue 12] --> E2[2. Registre et<br/>versions de modèles]
-    E2 --> E3[3. BERT Model<br/>léger en ONNX]
+    E2 --> E3[3. BERT Model<br/>léger en NumPy]
     E2 --> E4[4. CI<br/>d'entraînement]
     E1 --> E5[5. Panel admin]
     E4 --> E5
-    E4 --> E6[6. Connecteur<br/>API Stack Exchange]
+    E4 -.-> E6[6. Connecteur API Stack Exchange<br/>hors périmètre]
 ```
 
 | Étape | Terminée quand |
@@ -134,4 +184,4 @@ flowchart LR
 | 3 | Les deux modèles répondent tour à tour sous 512 Mo, sans torch dans l'image |
 | 4 | Un lancement produit un Candidate et son rapport pour chaque modèle |
 | 5 | Entraîner, publier, revenir en arrière et changer la fréquence se font par boutons |
-| 6 | Le connecteur est testé sur des réponses simulées, et désactivé par défaut |
+| 6 | Hors périmètre : le workflow idéal est documenté, le connecteur n'est pas développé |
