@@ -62,7 +62,8 @@ def admin_login() -> str | None:
 
 
 def registry() -> dict:
-    """Every Model Version by model: the published one, the previous one, the Candidates."""
+    """Every Model Version by model (the published one, the previous one, the Candidates), and the
+    trainings' frequency with the date of the next one."""
     return _json(_admin_call("GET", "/api/admin/registry", timeout=120))  # may download a version published elsewhere
 
 
@@ -84,6 +85,11 @@ def trainings() -> list[dict]:
 def train(models: list[str]) -> None:
     """Start a training of these models on GitHub Actions."""
     _json(_admin_call("POST", "/api/admin/trainings", json={"models": models}, timeout=30))
+
+
+def choose_frequency(frequency: str) -> dict:
+    """Plan a training every week ("weekly"), every month ("monthly") or never ("none")."""
+    return _json(_admin_call("PUT", "/api/admin/schedule", json={"frequency": frequency}, timeout=120))
 
 
 def download_url(key: str) -> str:

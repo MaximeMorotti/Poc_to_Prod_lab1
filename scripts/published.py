@@ -1,5 +1,5 @@
-"""The Model Versions this server answers with, and the two changes an Administrator can make:
-publish a Candidate, or go back to the previous version.
+"""The Model Versions this server answers with, and the changes an Administrator can make to the
+registry: publish a Candidate, go back to the previous version, or choose the trainings' frequency.
 
 With a registry (registry.py), each model's Published Version is downloaded to models/versions/<id>/
 and served from there. A version is served only once its files have the fingerprints the registry
@@ -26,7 +26,7 @@ import paths
 import registry as registries
 from model_store import ModelFile, ModelStore, ModelUnavailable
 from paths import MODEL_FILES, MODEL_NAMES, fingerprint, model_presence
-from registry import NO_REGISTRY, ModelVersion, Registry, RegistryError
+from registry import NO_REGISTRY, Frequency, ModelVersion, Registry, RegistryError
 from report import read_report
 
 SYNC_SECONDS = 5 * 60  # without a token, GitHub accepts 60 reads per hour
@@ -164,6 +164,18 @@ class PublishedModels:
             version_id, lambda registry: registries.roll_back(registry, version_id), f"Roll back to {version_id}"
         )
 
+    def set_frequency(self, frequency: Frequency) -> None:
+        if not registries.repository():
+            raise RegistryError(NO_REGISTRY)
+        with self._change:
+            self._update(lambda registry: registries.set_frequency(registry, frequency), f"Training frequency: {frequency}")
+            self._save()
+
+    def _update(self, change: Callable[[Registry], None], message: str) -> None:
+        self.registry = registries.update(change, message)
+        self._changed_at = time.time()
+        self.registry_problem = None
+
     def _change_published(self, version_id: str, change: Callable[[Registry], None], message: str) -> None:
         """The version is ready to answer before the registry says it is published: whatever fails
         on the way, the version in service stays."""
@@ -175,9 +187,7 @@ class PublishedModels:
             version = registry.version(version_id)
             change(registry)  # on this copy only: refuses before anything is downloaded
             self._prepare(version)
-            self.registry = registries.update(change, message)
-            self._changed_at = time.time()
-            self.registry_problem = None
+            self._update(change, message)
             self._serving[version.model] = version
             self._failed.pop(version.model, None)
             self.version_problems.pop(version.model, None)

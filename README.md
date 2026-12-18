@@ -45,7 +45,7 @@ web app at an API running elsewhere.
    opening the page loads no model.
 3. **Admin page (*Administration*).** Administrators [sign in with GitHub](#sign-in-of-the-administrators)
    there, then [start a training](#train-from-the-admin-page) and see the state of the last ones,
-   compare each model's Candidates with its Published Version, publish one, or go back to the previous
+   [choose a weekly or monthly training](#train-every-week-or-every-month), compare each model's Candidates with its Published Version, publish one, or go back to the previous
    version: see [Publish a Model Version](#publish-a-model-version).
 4. **API (<http://127.0.0.1:8000/docs>).** Every endpoint, documented and callable from the
    browser. One visitor may send 30 `/predict` and 5 `/predict/batch` requests per minute, from the web
@@ -105,7 +105,7 @@ variable restarts the app). Signing out deletes the browser's cookie; changing
 
 Online, the app follows the **registry**: `registry.json`, alone on the `registry` branch of this
 repository, so changing it deploys nothing and each change is a commit. It lists the Model Versions with
-their SHA-256 fingerprints and metrics, and names the published and previous version of each model. Each
+their SHA-256 fingerprints and metrics, and names the published and previous version of each model. It also holds the frequency of the trainings. Each
 Model Version's files (model and report) are in the GitHub release named after it.
 
 | Variable | Value |
@@ -146,6 +146,28 @@ and one fails, the other still becomes a Candidate, and the run is shown as fail
 
 GitHub starts a workflow by button only if it is on the default branch. On `production-workflow`, pushing a
 change of `train.yml` runs it for both models instead, Candidates included.
+
+#### Train every week or every month
+
+On the admin page, an Administrator chooses *Hebdomadaire*, *Mensuel* or *Aucun* (the default), or calls
+`PUT /api/admin/schedule`. The choice and the date of the next training are in the registry, so they
+survive a restart; the page shows both. The first training comes one week or one month after the choice.
+Trainings started by the button do not move that date.
+
+Every day at 3:23 UTC, `.github/workflows/schedule.yml` reads the registry (`scripts/scheduled_training.py`). Before the
+date, or without a frequency, it stops there. On the date, it starts `train.yml` for both models, then
+writes the next date. The results are Candidates: nothing is published. A training that GitHub refuses to
+start is tried again the next day. If GitHub runs the check late, the training starts late too.
+
+- **Default branch only:** GitHub runs schedules only from `main`. On `production-workflow`, pushing a change of
+  `schedule.yml` runs the check once.
+- **Disabled after 60 days:** in a public repository, GitHub disables the scheduled workflows when the
+  repository has had no activity for 60 days. Nothing is trained any more, and the admin page warns that the
+  planned date has passed. To enable it again: on GitHub, *Actions → Schedule → Enable workflow*, or
+  `gh workflow enable schedule.yml`. The next daily check then starts one training, however many were missed. The
+  button *Lancer l'entraînement* does not depend on the schedule.
+
+#### Candidates from your machine, or another registry
 
 Training on your machine creates no Model Version by itself. To make a Candidate of the models in
 `models/` (it creates a public release):
@@ -369,6 +391,7 @@ the old dataset's test split. It remains in the Git history and the `models-v4` 
 | `scripts/registry.py`, `scripts/github.py` | The registry and its rules; the calls to GitHub |
 | `scripts/register.py` | Makes a Candidate of a trained model: a release and a line in the registry |
 | `scripts/trainings.py`, `.github/workflows/train.yml` | Starts and lists the trainings; the workflow that runs them on GitHub Actions |
+| `scripts/scheduled_training.py`, `.github/workflows/schedule.yml` | Every day, starts the planned training if its date has come |
 | `scripts/report.py` | The results of a trained model, saved next to it |
 | `scripts/download.py` | Downloads the Published Versions |
 | `scripts/` | Data preparation, both models' training, evaluation, and the paths they share (`paths.py`) |

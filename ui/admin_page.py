@@ -1,8 +1,8 @@
-"""Admin page: sign-in with GitHub, then the trainings (start one, see the last ones) and the Model
-Versions: compare the Candidates with the Published Version, publish one, or go back to the previous
+"""Admin page: sign-in with GitHub, then the trainings (start one, see the last ones, choose how
+often the CI starts one) and the Model Versions: compare the Candidates with the Published Version, publish one, or go back to the previous
 version. The API decides who is an Administrator and checks every change; this page only shows them."""
 
-from datetime import datetime
+from datetime import UTC, date, datetime
 
 import pandas as pd
 import streamlit as st
@@ -106,15 +106,8 @@ def message_of_last_change() -> None:
         (st.success if kind == "success" else st.error)(text)
 
 
-def versions_section() -> None:
+def versions_section(state: dict) -> None:
     st.header("Versions des modèles")
-    try:
-        state = api.registry()
-    except api.ApiError as error:
-        st.warning(str(error))
-        return
-    if state["problem"]:
-        st.warning(f"{state['problem']}. Dernier état connu :")
     for key, model in state["models"].items():
         model_versions(key, model)
 
@@ -160,7 +153,46 @@ def trainings_section() -> None:
         st.caption("Quand un des deux modèles échoue, l'autre devient quand même un Candidate.")
 
 
+FREQUENCIES = {"none": "Aucun", "weekly": "Hebdomadaire", "monthly": "Mensuel"}
+
+
+def schedule_section(schedule: dict) -> None:
+    st.header("Entraînement planifié")
+    current, planned = schedule["frequency"], schedule["next_training"]
+    if planned is None:
+        st.write("Fréquence : **Aucun**. Aucun entraînement n'est prévu.")
+    else:
+        day = date.fromisoformat(planned)
+        st.write(f"Fréquence : **{FREQUENCIES[current]}**. Prochain entraînement prévu le **{day:%d/%m/%Y}**.")
+        if day < datetime.now(UTC).date():
+            st.warning(
+                "Cette date est passée : l'entraînement n'a pas démarré. GitHub désactive les planifications après "
+                "60 jours sans activité dans le dépôt : vérifiez le workflow « Schedule » dans l'onglet Actions."
+            )
+    st.caption("Les deux modèles sont entraînés et deviennent des Candidates : rien n'est publié.")
+    options = list(FREQUENCIES)
+    chosen = st.radio(
+        "Entraînement automatique", options, index=options.index(current), format_func=FREQUENCIES.get, horizontal=True
+    )
+    if st.button("Enregistrer la fréquence", disabled=chosen == current):
+        change(api.choose_frequency, chosen, done=f"Fréquence enregistrée : {FREQUENCIES[chosen]}.", doing="Enregistrement...")
+
+
 # ---------------------------------------------------------------- page
+
+
+def registry_sections() -> None:
+    """What the registry holds: the trainings' frequency and the Model Versions."""
+    try:
+        state = api.registry()
+    except api.ApiError as error:
+        st.warning(str(error))
+        return
+    if state["problem"]:
+        st.warning(f"{state['problem']}. Dernier état connu :")
+    schedule_section(state["schedule"])
+    versions_section(state)
+
 
 st.title("Administration")
 if message := SIGN_IN_ERRORS.get(st.query_params.get("error", "")):
@@ -181,4 +213,4 @@ else:
         same_tab_link("Se déconnecter", SIGN_OUT_URL)
         message_of_last_change()
         trainings_section()
-        versions_section()
+        registry_sections()

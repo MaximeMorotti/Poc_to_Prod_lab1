@@ -1,5 +1,5 @@
 """The registry: one JSON document in GitHub that says which Model Versions exist and which ones are
-published. It survives the restarts that wipe Render's disk, and each change of it is a commit.
+published, and when the next planned training is. It survives the restarts that wipe Render's disk, and each change of it is a commit.
 
 It is alone on its own branch, so that changing it deploys nothing. The training CI and the admin
 page both change it: see update().
@@ -12,10 +12,11 @@ Settings, environment variables read again at every call:
                   raises GitHub's limit on reads
 """
 
+import calendar
 import os
 import time
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
@@ -91,9 +92,20 @@ class Publication(_Entry):
     previous: VersionId | None = None
 
 
+Frequency = Literal["none", "weekly", "monthly"]
+
+
+class Schedule(_Entry):
+    """The trainings the CI starts by itself (scheduled_training.py)."""
+
+    frequency: Frequency = "none"
+    next_training: date | None = None  # in UTC, as the CI's clock; None: nothing is planned
+
+
 class Registry(_Entry):
     versions: dict[VersionId, ModelVersion]
     models: dict[Literal["classic", "bert"], Publication]
+    schedule: Schedule = Schedule()
     changes: int = 0  # how many times update() wrote it: tells an outdated registry from the last one
 
     def publication(self, key: str) -> Publication:
@@ -151,6 +163,44 @@ def roll_back(registry: Registry, version_id: str) -> None:
 
 def _set_published(registry: Registry, version: ModelVersion, current: Publication) -> None:
     registry.models[version.model] = current.model_copy(update={"published": version.id, "previous": current.published})
+
+
+def today() -> date:
+    return datetime.fromtimestamp(time.time(), UTC).date()
+
+
+def next_date(day: date, frequency: Frequency) -> date | None:
+    """A week or a month after this day; the month's last day when it is too short."""
+    if frequency == "none":
+        return None
+    if frequency == "weekly":
+        return day + timedelta(weeks=1)
+    year, month = (day.year, day.month + 1) if day.month < 12 else (day.year + 1, 1)
+    return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+
+
+def set_frequency(registry: Registry, frequency: Frequency) -> None:
+    """The first training comes one period after the choice. The same choice again postpones nothing."""
+    if registry.schedule.frequency != frequency:
+        _plan(registry, frequency, next_date(today(), frequency))
+
+
+def training_due(registry: Registry) -> bool:
+    planned = registry.schedule.next_training
+    return registry.schedule.frequency != "none" and planned is not None and planned <= today()
+
+
+def plan_next_training(registry: Registry) -> None:
+    """The planned training was started. A late start keeps the usual day; after more than one missed
+    date, the pace starts again from today. Nothing to do if an Administrator changed it meanwhile."""
+    if training_due(registry):
+        frequency = registry.schedule.frequency
+        following = next_date(registry.schedule.next_training, frequency)
+        _plan(registry, frequency, following if following > today() else next_date(today(), frequency))
+
+
+def _plan(registry: Registry, frequency: Frequency, day: date | None) -> None:
+    registry.schedule = registry.schedule.model_copy(update={"frequency": frequency, "next_training": day})
 
 
 # ---------------------------------------------------------------- in GitHub

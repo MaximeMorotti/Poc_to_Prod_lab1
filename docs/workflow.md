@@ -157,11 +157,16 @@ L'API contrôle chaque route admin. Cacher un bouton dans Streamlit n'est pas un
 5. Aucune publication automatique : l'Administrator publie chaque version.
 6. Registre : `registry.json`, seul sur la branche `registry`, car le disque de Render est effacé à
    chaque redémarrage. Il contient les Model Versions avec leur empreinte SHA-256 et leurs métriques, et
-   la version publiée et la précédente de chaque modèle. La fréquence d'entraînement s'y ajoutera (#19).
+   la version publiée et la précédente de chaque modèle. Il contient aussi la fréquence
+   d'entraînement et la date du prochain.
 7. Intégrité : l'app vérifie l'empreinte avant de charger un modèle, car ouvrir un fichier `joblib`
    peut exécuter du code.
 8. Modèle sous le Precision Target : publiable, mais signalé et seulement après une confirmation
    explicite, exigée aussi par l'API.
+9. Planification : chaque jour, la CI lit le registre et n'entraîne que si la date prévue est atteinte.
+   Changer la fréquence ne modifie donc pas la CI. GitHub désactive les planifications d'un dépôt public
+   après 60 jours sans activité : la page admin signale alors une date dépassée, et le
+   [README](../README.md#train-every-week-or-every-month) explique comment réactiver.
 
 ## Étapes d'implémentation
 

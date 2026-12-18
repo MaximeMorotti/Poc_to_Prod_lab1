@@ -1,6 +1,6 @@
 """The JSON API (FastAPI): Tag Suggestions of the model the Author chose, each model's results and
-file, and for the Administrators the sign-in (auth.py), the publication of Model Versions
-(published.py) and the trainings (trainings.py), which GitHub runs: the API never trains. It serves
+file, and for the Administrators the sign-in (auth.py), the publication of Model Versions and the
+trainings' frequency (published.py), and the trainings (trainings.py), which GitHub runs: the API never trains. It serves
 no page: the web app is the Streamlit app in ui/, which calls this API.
 
 Usage: uv run scripts/api.py   then the API answers on http://127.0.0.1:8000
@@ -10,6 +10,7 @@ Usage: uv run scripts/api.py   then the API answers on http://127.0.0.1:8000
 
 import threading
 from contextlib import asynccontextmanager
+from datetime import date
 from typing import Annotated, Literal
 
 import numpy as np
@@ -29,7 +30,7 @@ from model_store import ModelUnavailable, TooManyWaiting
 from paths import MODEL_NAMES
 from published import FIRST_SYNC_SECONDS, PublishedModels, VersionUnusable
 from rate_limit import RateLimit
-from registry import NO_REGISTRY, ChangeRefused, ModelVersion, RegistryError, SplitMetrics, UnknownVersion
+from registry import NO_REGISTRY, ChangeRefused, Frequency, ModelVersion, RegistryError, SplitMetrics, UnknownVersion
 from suggestion import MAX_SUGGESTED_TAGS, TrainedModel
 from trainings import Training, TrainingError
 
@@ -161,9 +162,15 @@ class ModelVersions(BaseModel):
     problem: str | None
 
 
+class TrainingSchedule(BaseModel):
+    frequency: Frequency
+    next_training: date | None  # UTC
+
+
 class RegistryState(BaseModel):
     problem: str | None  # the registry could not be read again: this is its last known state
     models: dict[ModelKey, ModelVersions]
+    schedule: TrainingSchedule
 
 
 class PublishRequest(BaseModel):
@@ -177,6 +184,10 @@ class RollbackRequest(BaseModel):
 
 class TrainRequest(BaseModel):
     models: list[ModelKey] = Field(min_length=1)
+
+
+class ScheduleRequest(BaseModel):
+    frequency: Frequency
 
 
 # ---------------------------------------------------------------- routes
@@ -338,7 +349,8 @@ def registry_state() -> RegistryState:
             serving=serving.id if serving else None,
             problem=published.version_problems.get(key),
         )
-    return RegistryState(problem=published.registry_problem, models=models)
+    schedule = TrainingSchedule(frequency=registry.schedule.frequency, next_training=registry.schedule.next_training)
+    return RegistryState(problem=published.registry_problem, models=models, schedule=schedule)
 
 
 def apply_change(change, *args) -> RegistryState:
@@ -361,7 +373,7 @@ CHANGE_ERRORS = {status: {"model": ApiError} for status in (404, 409, 502, 503)}
 
 @admin_router.get("/registry", responses={503: {"model": ApiError}})
 def read_registry() -> RegistryState:
-    """Every Model Version, read again from GitHub; the last known state if GitHub does not answer."""
+    """Every Model Version and the trainings' frequency, read again from GitHub; the last known state if GitHub does not answer."""
     published.sync()
     return registry_state()
 
@@ -396,6 +408,13 @@ def start_training(request: TrainRequest) -> None:
         trainings.start(request.models)
     except TrainingError as error:
         raise HTTPException(503, str(error)) from error
+
+
+@admin_router.put("/schedule", responses={503: {"model": ApiError}})
+def choose_frequency(request: ScheduleRequest) -> RegistryState:
+    """Train both models every week, every month, or only on request. The first training comes one
+    period after the choice, and each result becomes a Candidate: nothing is published."""
+    return apply_change(published.set_frequency, request.frequency)
 
 
 app.include_router(auth_router)

@@ -1,0 +1,41 @@
+# Every day, starts train.yml if the date chosen on the admin page has come (scripts/scheduled_training.py).
+# The frequency is in the registry, not here. Separate from train.yml, so that the list of trainings on
+# the admin page does not fill up with days without training.
+#
+# GitHub only runs a schedule from the default branch, and disables it in a public repository after
+# 60 days without activity: see the README to enable it again.
+name: Schedule
+
+on:
+  schedule:
+    - cron: "23 3 * * *"  # UTC, as the dates in the registry
+  workflow_dispatch:
+  # On the working branch, a change of this file tries it.
+  push:
+    branches: [production-workflow]
+    paths: [.github/workflows/schedule.yml]
+
+permissions:
+  contents: write  # the registry: the date of the next training
+  actions: write  # to start train.yml
+
+concurrency: schedule  # two checks at once would start the same training twice
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.22"
+          enable-cache: true
+      - run: uv sync --frozen --no-dev
+      - name: Start the training if it is due
+        run: uv run --no-sync scripts/scheduled_training.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MODEL_REGISTRY: ${{ github.repository }}

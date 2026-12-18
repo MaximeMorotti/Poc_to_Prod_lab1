@@ -77,6 +77,7 @@ The Model Version of a given model that Authors currently use. Each model has at
 _Avoid_: Active model, production model, latest
 
 **Registry**:
-The list of every Model Version, with the published one and the previous one of each model. If a
+The list of every Model Version, with the published one and the previous one of each model, and the
+frequency of the planned trainings. If a
 Published Version cannot be served, the app keeps answering with the one before it.
 _Avoid_: Catalog, manifest, database
