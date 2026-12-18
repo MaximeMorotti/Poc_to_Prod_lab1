@@ -1,5 +1,6 @@
-"""The registry: one JSON document in GitHub that says which Model Versions exist and which ones are
-published, and when the next planned training is. It survives the restarts that wipe Render's disk, and each change of it is a commit.
+"""The registry: one JSON document in GitHub that says which Model Versions exist, which ones are
+published, and when the next planned training is. It survives the restarts that wipe Render's disk,
+and each change of it is a commit.
 
 It is alone on its own branch, so that changing it deploys nothing. The training CI and the admin
 page both change it: see update().
@@ -100,6 +101,7 @@ class Schedule(_Entry):
 
     frequency: Frequency = "none"
     next_training: date | None = None  # in UTC, as the CI's clock; None: nothing is planned
+    day_of_month: int | None = None  # monthly: the usual day, found again after a shorter month
 
 
 class Registry(_Entry):
@@ -169,20 +171,10 @@ def today() -> date:
     return datetime.fromtimestamp(time.time(), UTC).date()
 
 
-def next_date(day: date, frequency: Frequency) -> date | None:
-    """A week or a month after this day; the month's last day when it is too short."""
-    if frequency == "none":
-        return None
-    if frequency == "weekly":
-        return day + timedelta(weeks=1)
-    year, month = (day.year, day.month + 1) if day.month < 12 else (day.year + 1, 1)
-    return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
-
-
 def set_frequency(registry: Registry, frequency: Frequency) -> None:
     """The first training comes one period after the choice. The same choice again postpones nothing."""
     if registry.schedule.frequency != frequency:
-        _plan(registry, frequency, next_date(today(), frequency))
+        _plan(registry, frequency, today(), today().day)
 
 
 def training_due(registry: Registry) -> bool:
@@ -194,13 +186,23 @@ def plan_next_training(registry: Registry) -> None:
     """The planned training was started. A late start keeps the usual day; after more than one missed
     date, the pace starts again from today. Nothing to do if an Administrator changed it meanwhile."""
     if training_due(registry):
-        frequency = registry.schedule.frequency
-        following = next_date(registry.schedule.next_training, frequency)
-        _plan(registry, frequency, following if following > today() else next_date(today(), frequency))
+        schedule = registry.schedule
+        _plan(registry, schedule.frequency, schedule.next_training, schedule.day_of_month or schedule.next_training.day)
+        if training_due(registry):
+            _plan(registry, schedule.frequency, today(), today().day)
 
 
-def _plan(registry: Registry, frequency: Frequency, day: date | None) -> None:
-    registry.schedule = registry.schedule.model_copy(update={"frequency": frequency, "next_training": day})
+def _plan(registry: Registry, frequency: Frequency, after: date, day_of_month: int) -> None:
+    """Plan the training one period after this day; on the month's last day when it is too short."""
+    planned = None
+    if frequency == "weekly":
+        planned = after + timedelta(weeks=1)
+    elif frequency == "monthly":
+        year, month = (after.year, after.month + 1) if after.month < 12 else (after.year + 1, 1)
+        planned = date(year, month, min(day_of_month, calendar.monthrange(year, month)[1]))
+    registry.schedule = registry.schedule.model_copy(
+        update={"frequency": frequency, "next_training": planned, "day_of_month": day_of_month if frequency == "monthly" else None}
+    )
 
 
 # ---------------------------------------------------------------- in GitHub

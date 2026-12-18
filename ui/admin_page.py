@@ -1,6 +1,7 @@
 """Admin page: sign-in with GitHub, then the trainings (start one, see the last ones, choose how
-often the CI starts one) and the Model Versions: compare the Candidates with the Published Version, publish one, or go back to the previous
-version. The API decides who is an Administrator and checks every change; this page only shows them."""
+often the CI starts one) and the Model Versions: compare the Candidates with the Published Version,
+publish one, or go back to the previous version. The API decides who is an Administrator and checks
+every change; this page only shows them."""
 
 from datetime import UTC, date, datetime
 
@@ -160,13 +161,13 @@ def schedule_section(schedule: dict) -> None:
     st.header("Entraînement planifié")
     current, planned = schedule["frequency"], schedule["next_training"]
     if planned is None:
-        st.write("Fréquence : **Aucun**. Aucun entraînement n'est prévu.")
+        st.write("Aucun entraînement n'est prévu.")
     else:
         day = date.fromisoformat(planned)
         st.write(f"Fréquence : **{FREQUENCIES[current]}**. Prochain entraînement prévu le **{day:%d/%m/%Y}**.")
         if day < datetime.now(UTC).date():
             st.warning(
-                "Cette date est passée : l'entraînement n'a pas démarré. GitHub désactive les planifications après "
+                "Cette date est passée : l'entraînement n'a pas démarré, ou GitHub ne l'a pas confirmé. GitHub désactive les planifications après "
                 "60 jours sans activité dans le dépôt : vérifiez le workflow « Schedule » dans l'onglet Actions."
             )
     st.caption("Les deux modèles sont entraînés et deviennent des Candidates : rien n'est publié.")
@@ -175,7 +176,7 @@ def schedule_section(schedule: dict) -> None:
         "Entraînement automatique", options, index=options.index(current), format_func=FREQUENCIES.get, horizontal=True
     )
     if st.button("Enregistrer la fréquence", disabled=chosen == current):
-        change(api.choose_frequency, chosen, done=f"Fréquence enregistrée : {FREQUENCIES[chosen]}.", doing="Enregistrement...")
+        change(api.choose_frequency, chosen, done=f"Choix enregistré : {FREQUENCIES[chosen]}.", doing="Enregistrement...")
 
 
 # ---------------------------------------------------------------- page

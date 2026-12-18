@@ -157,7 +157,8 @@ Trainings started by the button do not move that date.
 Every day at 3:23 UTC, `.github/workflows/schedule.yml` reads the registry (`scripts/scheduled_training.py`). Before the
 date, or without a frequency, it stops there. On the date, it starts `train.yml` for both models, then
 writes the next date. The results are Candidates: nothing is published. A training that GitHub refuses to
-start is tried again the next day. If GitHub runs the check late, the training starts late too.
+start is tried again the next day; one that GitHub started without confirming it may run twice, which only adds
+Candidates. One that starts and then fails is not tried again before the next date: use the button. If GitHub runs the check late, the training starts late too.
 
 - **Default branch only:** GitHub runs schedules only from `main`. On `production-workflow`, pushing a change of
   `schedule.yml` runs the check once.
@@ -397,6 +398,6 @@ the old dataset's test split. It remains in the Git history and the `models-v4` 
 | `scripts/` | Data preparation, both models' training, evaluation, and the paths they share (`paths.py`) |
 | `scripts/light_bert.py` | The BERT Model's inference in NumPy: tokenizer, encoder and file format |
 | `ui/` | The web app (Streamlit): one file per page, `api_client.py` for its calls to the API |
-| `tests/` | The automatic tests, through the HTTP API |
+| `tests/` | The automatic tests, through the HTTP API and the scripts the CI runs |
 | `data/stackoverflow_posts.csv`, `data/stackoverflow_questions.csv` | The old and new raw datasets; `scripts/paths.py` chooses which one is used (today the new one) and the prepared split is written next to them |
 | `models/` | The downloaded or trained models and their reports (git-ignored) |

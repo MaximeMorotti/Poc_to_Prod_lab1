@@ -23,6 +23,8 @@ def run_if_due() -> None:
         print(f"No training today. Frequency: {frequency}, next training: {planned or 'none'}")
         return
     # In this order, a training that could not be started keeps its date: it is tried again the next day.
+    # If GitHub started it without confirming, or refuses the new date, the next day repeats it: extra
+    # Candidates, rather than no training for a month.
     trainings.start(list(MODEL_NAMES))
     registry = registries.update(registries.plan_next_training, f"Start the training planned on {planned}")
     print(f"Training planned on {planned} started. Next training: {registry.schedule.next_training or 'none'}")

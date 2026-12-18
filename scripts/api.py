@@ -1,7 +1,7 @@
 """The JSON API (FastAPI): Tag Suggestions of the model the Author chose, each model's results and
 file, and for the Administrators the sign-in (auth.py), the publication of Model Versions and the
-trainings' frequency (published.py), and the trainings (trainings.py), which GitHub runs: the API never trains. It serves
-no page: the web app is the Streamlit app in ui/, which calls this API.
+trainings' frequency (published.py), and the trainings (trainings.py), which GitHub runs: the API
+never trains. It serves no page: the web app is the Streamlit app in ui/, which calls this API.
 
 Usage: uv run scripts/api.py   then the API answers on http://127.0.0.1:8000
   (scripts/app.py starts it together with the Streamlit app; the launchers use that)

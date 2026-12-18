@@ -2,7 +2,7 @@
 day: `run_if_due` is all that .github/workflows/schedule.yml runs. GitHub is fake."""
 
 import json
-from datetime import date, datetime
+from datetime import datetime
 
 import pytest
 from fake_github import REPOSITORY, TOKEN
@@ -156,7 +156,7 @@ def test_a_planned_training_is_started_once_then_the_next_one_is_planned(admin, 
     run_if_due()
     run_if_due()
     assert len(github_settings.trainings) == 1
-    assert written(github_settings) == {"frequency": "weekly", "next_training": "2027-01-01"}
+    assert written(github_settings)["next_training"] == "2027-01-01"
 
 
 def test_a_planned_training_publishes_nothing(admin, github_settings, on):
@@ -203,17 +203,23 @@ def test_a_frequency_chosen_while_the_ci_starts_a_training_is_kept(admin, github
     on("2026-12-25")
     github_settings.before_write = lambda: registries.update(lambda r: registries.set_frequency(r, "none"), "elsewhere")
     run_if_due()
-    assert written(github_settings) == {"frequency": "none", "next_training": None}
+    assert (written(github_settings)["frequency"], written(github_settings)["next_training"]) == ("none", None)
 
 
 @pytest.mark.parametrize(
-    ("day", "frequency", "expected"),
+    ("chosen", "frequency", "expected"),
     [
-        ("2027-01-31", "monthly", "2027-02-28"),
-        ("2028-01-31", "monthly", "2028-02-29"),
-        ("2026-12-31", "monthly", "2027-01-31"),
-        ("2026-12-28", "weekly", "2027-01-04"),
+        ("2026-12-31", "monthly", ["2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30", "2027-05-31"]),
+        ("2028-01-30", "monthly", ["2028-02-29", "2028-03-30"]),
+        ("2026-12-21", "weekly", ["2026-12-28", "2027-01-04"]),
     ],
 )
-def test_the_next_date_exists_in_the_calendar(day, frequency, expected):
-    assert registries.next_date(date.fromisoformat(day), frequency) == date.fromisoformat(expected)
+def test_the_trainings_keep_their_usual_day(github_settings, client, on, chosen, frequency, expected):
+    on(chosen)
+    sign_in(client, github_settings)
+    choose(client, frequency)
+    for count, day in enumerate(expected):
+        assert written(github_settings)["next_training"] == day
+        on(day)
+        run_if_due()
+        assert len(github_settings.trainings) == count + 1

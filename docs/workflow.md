@@ -41,7 +41,7 @@ flowchart TB
     CSV --> Actions
     StackAPI -.->|nouveaux Posts| Actions
     Actions -.->|lit et enrichit| Dataset
-    Actions -->|lit la fréquence| Registry
+    Actions -->|lit la fréquence,<br/>écrit la prochaine date| Registry
     Actions -->|dépose un Candidate| Releases
 ```
 
