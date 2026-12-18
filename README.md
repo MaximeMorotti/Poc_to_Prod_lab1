@@ -7,6 +7,9 @@ that 85% of suggested Tags are correct, and the **BERT Model** (a light 3-layer 
 on Titles), which suggests Tags for more Posts with a lower target, 75%. Terms are defined in
 [CONTEXT.md](CONTEXT.md).
 
+Render serves the models, GitHub Actions trains them, and an Administrator publishes them with buttons:
+[docs/workflow.md](docs/workflow.md) (in French) shows how it all fits together, with diagrams.
+
 ## Start the app
 
 - **Windows:** double-click **`launcher/launcher.bat`**.
@@ -45,8 +48,8 @@ web app at an API running elsewhere.
    opening the page loads no model.
 3. **Admin page (*Administration*).** Administrators [sign in with GitHub](#sign-in-of-the-administrators)
    there, then [start a training](#train-from-the-admin-page) and see the state of the last ones,
-   [choose a weekly or monthly training](#train-every-week-or-every-month), compare each model's Candidates with its Published Version, publish one, or go back to the previous
-   version: see [Publish a Model Version](#publish-a-model-version).
+   [choose a weekly or monthly training](#train-every-week-or-every-month), compare each
+   model's Candidates with its Published Version, publish one, or go back to the previous version: see [Publish a Model Version](#publish-a-model-version).
 4. **API (<http://127.0.0.1:8000/docs>).** Every endpoint, documented and callable from the
    browser. One visitor may send 30 `/predict` and 5 `/predict/batch` requests per minute, from the web
    app or directly; beyond that the API answers 429 and says when to try again.
@@ -211,16 +214,68 @@ One port is exposed, `$PORT` (8501 by default), behind a reverse proxy (Caddy, `
 `/` is the web app, and `/docs`, `/openapi.json`, `/api/*` and `/predict` are the API. So on Render the
 API's documentation is at `https://<your-service>.onrender.com/docs`.
 
-**On [Render](https://render.com):** *New → Web Service*, pick this repository, then:
+### A new deployment on Render
+
+1. **Merge into `main`.** GitHub starts trainings, by button or by schedule, only from the default branch.
+2. **Create the service** on [Render](https://render.com): *New → Web Service*, pick this repository, then set
+   the [service settings](#service-settings) below. The service gets its address: `https://<your-service>.onrender.com`.
+3. **Create the OAuth app** with that address: see [Sign-in of the Administrators](#sign-in-of-the-administrators).
+4. **Create the token:** on GitHub, *Settings → Developer settings → Personal access tokens → Fine-grained tokens*.
+   Choose *Only select repositories* and this repository alone, then the *Contents* and *Actions* permissions,
+   read and write. Note its expiration date: after it, the app still serves the models but can no longer
+   publish or start a training.
+5. **Set the [environment variables](#environment-variables)** on Render. Saving them restarts the app.
+6. **[Check the deployment](#check-a-deployment).**
+
+#### Service settings
 
 | Setting | Value |
 | --- | --- |
+| Branch | `main` |
+| Instance Type | Free |
 | Language | Docker |
 | Dockerfile Path | `./launcher/Dockerfile` |
 | Docker Build Context Directory | `.` |
 | Health Check Path | `/_stcore/health` |
 
-Render sets `PORT` itself. The **free plan (512 MB) is enough to serve both models**, one in memory
+#### Environment variables
+
+| Variable | Secret | Without it |
+| --- | --- | --- |
+| `GITHUB_CLIENT_ID` | no | Nobody can sign in |
+| `GITHUB_CLIENT_SECRET` | **yes** | Nobody can sign in |
+| `SESSION_SECRET` | **yes** | Nobody can sign in |
+| `ADMIN_ALLOWLIST` | no | Nobody can sign in |
+| `GITHUB_TOKEN` | **yes** | No publication, no training |
+| `MODEL_REGISTRY` | no | Already set in the image; change it only for a registry in another repository |
+| `MAX_LOADED_MODELS` | no | One model in memory: leave it out on the free plan |
+
+Their values are described in [Sign-in of the Administrators](#sign-in-of-the-administrators) and
+[Publish a Model Version](#publish-a-model-version). Render sets `PORT` itself, and the workflows need no secret:
+GitHub gives them a token for each run. Secrets live only in Render's settings. Render also passes these
+variables to the Docker build: never declare one as an `ARG` in the Dockerfile, it could stay in the image.
+
+#### Check a deployment
+
+On `https://<your-service>.onrender.com`:
+
+1. Without signing in, `/api/admin/registry` answers 401 (503: a sign-in variable is missing).
+2. On *Administration*, sign in with an account of the allowlist.
+3. Start a training of both models, and wait until it has succeeded (about 5 minutes): two new Candidates appear.
+4. Publish a Candidate of each model, then get a Tag Suggestion from each one on *Test des modèles*.
+5. Go back to the previous version of each model, and get a Tag Suggestion again.
+6. On Render, the service's *Events* show no "Ran out of memory" during these steps.
+
+#### What to expect from the free plan
+
+- **Sleep:** after 15 minutes without a visitor Render stops the app; the next visit starts it again, in about a
+  minute. Its disk is wiped each time.
+- **Deployments:** each push on `main` deploys again. Trainings and publications do not: they only write to
+  releases and to the `registry` branch.
+
+### Measured in the image
+
+The **free plan (512 MB) is enough to serve both models**, one in memory
 at a time. Measured in the image (1.35 GB on disk) limited to 512 MB, alternating the models, with the
 test and statistics pages open in a browser:
 
@@ -251,13 +306,16 @@ time, and no page open in a browser. The new version replaces the old one in mem
 Every prediction was answered and nothing was stopped. The container reached its 512 MB, but with the
 cache of the downloaded files, which the system takes back when it needs room.
 
+The whole journey was also rehearsed in the image, with the same limits (512 MB, 0.1 CPU), the real model files and
+a fake GitHub (issue #20): sign-in, start of a training, publication of both models, Tag Suggestions and a
+batch of 1,000 Titles with each, then the return to the previous versions. Every request succeeded and the
+system stopped nothing for lack of memory. The training itself was simulated, and no page was open in a browser.
+
 The image sets `OPENBLAS_NUM_THREADS=1`: otherwise NumPy starts one thread per core of the host,
 and `/predict` took 396 ms on 1 CPU with both models. On the free plan, keep the BERT Model's batches
 small: other predictions wait for them.
 
-To let Administrators sign in, train and publish, add the
-[sign-in settings](#sign-in-of-the-administrators) and [`GITHUB_TOKEN`](#publish-a-model-version). No
-training runs on Render, only on GitHub Actions: in a container limited to 512 MB, even the Classic Model's ran out of memory
+No training runs on Render, only on GitHub Actions: in a container limited to 512 MB, even the Classic Model's ran out of memory
 and stopped the whole app (issue #12).
 
 Render's disk is wiped at each restart: only the versions baked into the image stay, and the app
@@ -398,6 +456,7 @@ the old dataset's test split. It remains in the Git history and the `models-v4` 
 | `scripts/` | Data preparation, both models' training, evaluation, and the paths they share (`paths.py`) |
 | `scripts/light_bert.py` | The BERT Model's inference in NumPy: tokenizer, encoder and file format |
 | `ui/` | The web app (Streamlit): one file per page, `api_client.py` for its calls to the API |
+| `docs/workflow.md` | How serving, training and publishing fit together, and the weekly collection of Posts, not built |
 | `tests/` | The automatic tests, through the HTTP API and the scripts the CI runs |
 | `data/stackoverflow_posts.csv`, `data/stackoverflow_questions.csv` | The old and new raw datasets; `scripts/paths.py` chooses which one is used (today the new one) and the prepared split is written next to them |
 | `models/` | The downloaded or trained models and their reports (git-ignored) |

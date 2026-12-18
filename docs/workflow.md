@@ -1,7 +1,8 @@
-# Workflow cible : du POC au projet
+# Workflow : du POC au projet
 
-Statut : **brouillon, à valider avant l'implémentation**. Les termes en anglais sont définis dans
-[CONTEXT.md](../CONTEXT.md).
+Statut : **implémenté, sauf la collecte automatique**, qui est décrite mais pas développée. Les termes en
+anglais sont définis dans [CONTEXT.md](../CONTEXT.md), et le déploiement dans le
+[README](../README.md#deploy-with-docker-render).
 
 ## Vue d'ensemble
 
@@ -21,9 +22,10 @@ flowchart TB
         OAuth[Connexion GitHub<br/>et liste blanche]
         Actions[GitHub Actions<br/>données, entraînement, évaluation]
         Releases[(Releases<br/>une par Model Version)]
-        Dataset[(Jeu de Posts<br/>versionné, non implémenté)]
         Registry[(Registre<br/>Published Versions et fréquence)]
     end
+
+    Dataset[(Jeu de Posts versionné<br/>stockage privé, non implémenté)]
 
     CSV[(CSV du dépôt<br/>source actuelle)]
     StackAPI[API Stack Exchange<br/>source idéale, non implémentée]
@@ -48,11 +50,15 @@ flowchart TB
 Traits pleins : workflow retenu. Pointillés : collecte automatique, décrite ci-dessous mais non
 implémentée.
 
-## Collecte automatique depuis Stack Overflow (idéal, non implémentée)
+## Collecte hebdomadaire depuis Stack Overflow (idéal, non implémentée)
+
+Une fois par semaine, un workflow GitHub Actions ajoute au jeu les Posts créés depuis la dernière collecte.
+Il est séparé de l'entraînement, dont l'Administrator choisit la fréquence : un entraînement prend la
+dernière version du jeu.
 
 ```mermaid
 flowchart TB
-    Start[Planification<br/>ou bouton de l'admin] --> Cursor[Lire la date de<br/>la dernière collecte]
+    Start[Planification<br/>hebdomadaire] --> Cursor[Lire la date de<br/>la dernière collecte]
     Cursor --> Call[GET /questions, site stackoverflow<br/>une page de 100 Posts au plus]
     Call --> Ok{Réponse valide ?}
     Ok -->|erreur| Retry{Encore un essai ?}
@@ -84,12 +90,60 @@ flowchart TB
   entre Model Versions.
 - **Traçabilité :** chaque Model Version note la version du jeu de Posts qui l'a entraînée.
 - **Clé d'API :** gardée dans les secrets de GitHub Actions, jamais dans le code ni dans Render.
-- **Préalable :** vérifier que les conditions d'utilisation permettent l'entraînement d'un modèle, et
-  conserver l'attribution exigée par la licence des Posts.
 
-Les valeurs (7 jours, seuil de nouveaux Posts, écart accepté entre versions) sont à régler. Les limites de l'API (taille
-de page, quota, `backoff`) et ses conditions d'utilisation restent à vérifier dans la documentation
-officielle.
+Les valeurs (7 jours, seuil de nouveaux Posts, écart accepté entre versions) sont à régler.
+
+### Quota
+
+Chiffres connus, **à confirmer dans la [documentation officielle](https://api.stackexchange.com/docs/throttle)
+avant d'écrire le connecteur** : elle n'a pas pu être relue pour ce document.
+
+| Limite | Valeur à confirmer | Conséquence |
+| --- | --- | --- |
+| Requêtes par jour | 300 sans clé, 10 000 avec une clé gratuite | Utiliser une clé : les machines de GitHub Actions partagent leurs adresses IP |
+| Posts par page | 100 au plus | Au mieux 1 000 000 de Posts par jour avec une clé |
+| `backoff` dans une réponse | Nombre de secondes à attendre | Attendre avant de rappeler la même méthode, sinon l'API refuse les requêtes |
+| `quota_remaining` dans une réponse | Requêtes restantes | S'arrêter avant 0 ; la collecte suivante reprend à la date enregistrée |
+
+Une collecte fixe aussi son propre maximum de requêtes, bien plus bas que le quota : une erreur de boucle ne
+peut pas l'épuiser.
+
+### Déduplication
+
+1. **Par `post_id` :** un Post déjà connu est mis à jour (Title, Tags), jamais ajouté une seconde fois.
+2. **Par Title,** sans tenir compte de la casse ni des espaces : seul le premier Post est gardé. C'est la règle
+   actuelle de `scripts/prepare_data.py`. Elle est nécessaire, car les Posts du CSV actuel n'ont pas de vrai
+   `post_id` : un Post reçu par l'API peut déjà y être.
+
+### Stockage privé des Posts
+
+Ce dépôt est public, ainsi que ses releases et les journaux de ses workflows. Les Posts collectés n'y sont donc
+jamais déposés, ni affichés dans un journal, ni joints à une exécution.
+
+- **Où :** un second dépôt GitHub, privé, avec une release par version du jeu et son empreinte SHA-256.
+- **Accès :** un token limité à ce dépôt privé, dans les secrets de GitHub Actions. Render n'y a pas accès : l'app
+  n'a pas besoin des Posts.
+- **Contenu :** pour chaque Post, `post_id`, Title, Tags, dates, lien et licence.
+- **Ce qui reste public :** les modèles. Le vocabulaire du Classic Model contient des mots et des groupes de
+  mots des Titles ; la vérification ci-dessous doit donc porter aussi sur la publication des modèles.
+
+### Conditions d'utilisation à vérifier avant activation
+
+La collecte reste désactivée tant qu'un de ces points n'a pas de réponse écrite :
+
+- [ ] Les [conditions de l'API](https://stackoverflow.com/legal/api-terms-of-use) et la
+  [politique d'usage acceptable](https://stackoverflow.com/legal/acceptable-use-policy) permettent-elles
+  d'entraîner un modèle de classification ? Des sources secondaires signalent des restrictions sur
+  l'entraînement de modèles : **sans autorisation claire, demander un accord écrit à Stack Overflow**.
+- [ ] Permettent-elles de conserver les Posts, et combien de temps ?
+- [ ] Permettent-elles de publier un modèle entraîné sur ces Posts ?
+- [ ] La [licence des Posts](https://stackoverflow.com/help/licensing) (CC BY-SA, dont la version dépend de la date)
+  est-elle respectée : lien vers chaque Post, auteur, et partage dans les mêmes conditions si les données sont
+  diffusées ? Si l'auteur est exigé, l'ajouter aux champs gardés.
+- [ ] Que faire d'un Post supprimé sur Stack Overflow après sa collecte ?
+
+La date de la vérification et sa conclusion sont à noter ici. Si la réponse est non, la source reste le CSV du
+dépôt : rien d'autre ne change dans le workflow.
 
 ## Cycle de vie d'un modèle
 
